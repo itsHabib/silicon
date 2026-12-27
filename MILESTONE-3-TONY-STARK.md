@@ -77,9 +77,12 @@
   - `100%` cycle-accurate bit-exact parity (`0` mismatches) between Python reference `ir/dsp_ir_ref.py` and `iverilog`/`vvp` simulation across `50,000+` streaming ticks, plus `5/5` planted IR mutants killed, plus Yosys `synth_ice40`, `synth_xilinx`, and `130 nm` CMOS synthesis!
 
 ### 3.3 Arduino Nano (ATmega328P) and Mac USB bridge
+
+Start with the [one-button bench](docs/IR-BENCH.md). Run `python3 -m ir.bench preview` without a board. The CLI accepts a complete NEC or Samsung32 command. The broader protocol simulations and raw FPGA replay have separate limits.
+
 - **`firmware/crunchlabs_ir_bench/crunchlabs_ir_bench.ino`:**
   - The firmware prefers D9 for a demodulated active-low receiver. Verify the receiver pinout and voltage before wiring. Use an isolated bench and a current-limited driver for an emitter.
-  - Timer1 runs at 2 MHz, giving 0.5 µs per capture count. The firmware exchanges pulse durations as JSON lines.
+  - Timer1 runs at 2 MHz, giving 0.5 µs per capture count. The firmware allows the 9 ms NEC opening mark, ends on a 7.5 ms space and exchanges whole microseconds as JSON lines. A stuck mark or overflowing capture is discarded.
   - D3 carries a separate Timer2 PWM signal at about 38 kHz during a mark. Transmit only to your own test receiver.
 - **`ir/usb_bridge.py`:**
   - Pure-stdlib macOS `/dev/cu.usbmodem*` & `/dev/cu.usbserial*` port discovery (`stty` / `termios` POSIX non-blocking reader/writer — zero `pyserial` pip dependency required!), Pronto-Hex & raw microsecond parser/exporter, and seamless conversion to `62.5 kHz` `ir_rx_n` hardware bitstreams for `vvp`!

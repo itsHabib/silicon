@@ -8495,7 +8495,7 @@ html, body {
   gap: 14px;
 }
 @media (max-width: 980px) {
-  .grid { grid-template-columns: 1fr; }
+  .grid { grid-template-columns: minmax(0, 1fr); }
 }
 .panel {
   background: var(--card);
@@ -8577,6 +8577,30 @@ select {
   background: var(--card);
   color: var(--ink);
   max-width: 100%;
+}
+@media (max-width: 620px) {
+  .shell { padding: 10px; display: flex; flex-direction: column; gap: 12px; }
+  .shell > .hdr, .grid > .panel:first-child .panel-hdr { display: contents; }
+  .grid > .panel:first-child { display: flex; flex-direction: column; gap: 10px; }
+  .grid > .panel:first-child .canvas-wrap { order: -1; }
+  .grid > .panel:first-child h2 { order: -2; }
+  .shell .badges { order: 2; }
+  .shell .kpi-strip { order: 1; margin: 0; }
+  .shell .sub { overflow-wrap: anywhere; }
+  .panel-hdr .btn { flex: 1 1 42%; padding: 6px 3px; }
+  .hdr, .panel { padding: 10px; min-width: 0; overflow-wrap: anywhere; }
+  .hdr h1 { font-size: 17px; }
+  .kpi-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+  .kpi { padding: 7px; overflow-wrap: anywhere; }
+  .kpi .k-val { font-size: 14px; }
+  canvas { touch-action: pan-y; }
+  #cvWafer3D { height: clamp(292px, 96vw, 430px); }
+  #cvMosfet3D { height: clamp(270px, 84vw, 370px); }
+  .btn, select, .slider-grp input { min-height: 44px; }
+  .ctrl-bar { padding: 7px; gap: 6px; }
+  .slider-grp { width: 100%; flex-wrap: wrap; }
+  .slider-grp input[type="range"] { flex: 1 1 72px; min-width: 68px; }
+  .layer-bar label { display: inline-flex; align-items: center; min-height: 44px; }
 }
 """.strip()
 
@@ -8831,14 +8855,14 @@ _WAFER_STUDIO_APP_JS = r"""
   // Orbit drag & click-to-probe on 3D Wafer canvas
   let dragW = null;
   cvWafer.addEventListener('pointerdown', function(ev) {
-    dragW = { x: ev.clientX, y: ev.clientY, moved: false };
+    dragW = { x: ev.clientX, y: ev.clientY, startX: ev.clientX, startY: ev.clientY, moved: false };
     if (cvWafer.setPointerCapture) cvWafer.setPointerCapture(ev.pointerId);
   });
   cvWafer.addEventListener('pointermove', function(ev) {
     if (!dragW) return;
     const dx = ev.clientX - dragW.x;
     const dy = ev.clientY - dragW.y;
-    if (Math.hypot(dx, dy) > 3) dragW.moved = true;
+    if (Math.hypot(ev.clientX - dragW.startX, ev.clientY - dragW.startY) > 4) dragW.moved = true;
     dragW.x = ev.clientX;
     dragW.y = ev.clientY;
     state.waferCam.yaw += dx * 0.008;
@@ -8863,6 +8887,7 @@ _WAFER_STUDIO_APP_JS = r"""
     }
     dragW = null;
   });
+  cvWafer.addEventListener('pointercancel', function() { dragW = null; });
   cvWafer.addEventListener('wheel', function(ev) {
     ev.preventDefault();
     const factor = ev.deltaY < 0 ? 1.09 : 0.92;
@@ -8884,6 +8909,7 @@ _WAFER_STUDIO_APP_JS = r"""
     renderAll();
   });
   cvMosfet.addEventListener('pointerup', function() { dragM = null; });
+  cvMosfet.addEventListener('pointercancel', function() { dragM = null; });
 
   // Client-side zero-server binary .GDS download via Blob
   btnDownloadGds.addEventListener('click', function() {

@@ -653,3 +653,46 @@ test('Wide >32-bit input buses and wavefront cache keys match Python bit-for-bit
   assert.equal(wfIrBoundary.latched, true);
   assert.deepEqual(wfIrBoundary.outputs, wfIrBoundary.currState.outputs);
 });
+
+test('Phone layouts fit the rotated stack and keep both race lanes selectable at the exact finish', () => {
+  const leftDie = diesById.logicnet_core;
+  const rightDie = diesById.gbdt_core;
+  const v = buildDeterministicVectors(leftDie.gate_dag, 2, 42);
+  const args = {
+    phone: true, sealOutputs: true, tPs: 2070.4,
+    prevStim: v[0].stim, currStim: v[1].stim,
+  };
+  for (const [width, height] of [[302, 224], [364, 316], [585, 234]]) {
+    for (const [pitch, yaw, explode] of [[0.88, -0.58, 2.4], [1.38, 2.1, 7], [0.22, -2.5, 1]]) {
+      const canvas = createRecordingCanvasMock(width, height);
+      const cam = { pitch, yaw, zoom: 1.08 };
+      const result = Silicon3DEngine.drawWafer3D(canvas, { ...args, die: leftDie, cam, explode });
+      assert.equal(result.screenCellBoxes.length, leftDie.instances.length);
+      assert.ok(result.screenCellBoxes.every(b => b.minX > 0 && b.minY > 0 && b.maxX < width && b.maxY < height));
+      assert.deepEqual(canvas.texts, [], 'Compact readouts belong outside the die');
+    }
+  }
+  const width = 302, height = 303, raceLabelWidth = 108;
+  const race = { ...args, raceMode: true, leftDie, rightDie, raceLabelWidth };
+  const canvas = createRecordingCanvasMock(width, height);
+  for (const zoom of [1.08, 3]) {
+    const result = Silicon3DEngine.drawWafer3D(canvas, { ...race, cam: { zoom } });
+    assert.equal(result.leftWave.latched, true);
+    assert.equal(result.rightWave.latched, false);
+    for (const [chip, top] of [[leftDie, 0], [rightDie, height / 2]]) {
+      const boxes = result.screenCellBoxes.filter(b => b.dieId === chip.die_id);
+      if (zoom === 1.08) assert.equal(boxes.length, chip.instances.length);
+      assert.ok(boxes.length > 0);
+      assert.ok(boxes.every(b => b.minX >= 0 && b.maxX <= width - raceLabelWidth &&
+        b.minY >= top && b.maxY <= top + height / 2));
+    }
+  }
+  const wide = Silicon3DEngine.drawWafer3D(createRecordingCanvasMock(460, 228),
+    { ...race, raceLabelHeight: 60 });
+  assert.equal(wide.screenCellBoxes.length, leftDie.instances.length + rightDie.instances.length);
+  for (const box of wide.screenCellBoxes) {
+    assert.ok(box.maxY <= 168);
+    assert.ok(box.dieId === leftDie.die_id ? box.maxX <= 230 : box.minX >= 230);
+  }
+  assert.ok(Silicon3DEngine.formatDieLiveOutputBadge(leftDie.die_id, { outputs: {} }, true).includes('SEALED'));
+});

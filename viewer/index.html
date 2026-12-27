@@ -13,11 +13,13 @@
       <div class="inst-title-block">
         <p class="eyebrow">Silicon Lab · 130 nm CMOS</p>
         <h1>3D Silicon Studio</h1>
-        <p class="lede">Your radio remote sends <strong>Mute</strong>. A small frequency shift can make the receiver miss it.
-          Choose <strong>Dual-Die Race</strong>, then <strong>Propagate Wave</strong> to compare delays.
+        <p class="lede" data-wide>Your radio remote sends <strong>Mute</strong>. A small frequency shift can make the receiver miss it.
+          Choose <strong>Dual-Die Race</strong>, then <strong>Propagate Wave</strong> to compare the decision delays in picoseconds (ps).
           Speed alone can’t tell you who heard Mute. Try <a href="#secChallenge">Predict a decode</a> to find out.</p>
+        <p class="phone-intro" data-phone>Your radio remote sends <strong>Mute</strong>, but its frequency drifts. Race two chips, then <a href="#secChallenge">predict who hears it</a>.</p>
       </div>
-      <nav class="studio-nav" aria-label="Experiments">
+      <button type="button" class="nav-toggle" id="studioMenu" data-phone aria-expanded="false" aria-controls="studioNav">Explore</button>
+      <nav class="studio-nav" id="studioNav" aria-label="Experiments">
         <a href="#secSilicon3D" data-needs-dies>3D wafer</a>
         <a href="#secChallenge">Predict a decode</a>
         <a href="#secIrCloner" data-needs-dies>Infrared</a>
@@ -31,12 +33,12 @@
 
     <!-- Section 1: Interactive 3D 130 nm Open-CMOS Silicon Die, Transistor X-Ray & GDSII Tapeout Studio -->
     <section class="panel" id="secSilicon3D" aria-labelledby="hSilicon3D" hidden>
-      <div class="panel-head">
+      <div class="panel-head" id="dieHeader" data-wide>
         <div>
           <span class="sec-num">01 · Explore the chip</span>
           <h2 id="hSilicon3D">How long does one decision take?</h2>
         </div>
-        <div class="die-theatre-actions">
+        <div class="die-theatre-actions" id="dieActions">
           <button type="button" class="btn-amber" id="btnDieRaceMode" aria-pressed="false" title="Compare LogicNet with the tree ensemble">Dual-Die Race</button>
           <button type="button" class="btn-primary" id="btnPlayPsWave">▶ Propagate Wave</button>
         </div>
@@ -44,29 +46,58 @@
 
       <div class="silicon-3d-grid">
         <!-- Left: Interactive 3D Isometric / Orbit CMOS Wafer Canvas -->
-        <div class="scope-card die-canvas-card">
-          <div class="scope-card-head">
-            <div>
-              <h3 id="dieCanvasTitle">K=6 LUT-LogicNet SDR Core · 130 nm Open-CMOS</h3>
-              <p class="scope-sub">Drag to rotate · Select a gate to inspect its transistors below</p>
+        <div class="scope-card die-canvas-card" id="dieCard">
+          <div id="dieInstrument">
+            <div class="scope-card-head" data-wide>
+              <div>
+                <h3 id="dieCanvasTitle">K=6 LUT-LogicNet SDR Core · 130 nm Open-CMOS</h3>
+                <p class="scope-sub">Drag to rotate · Select a gate to inspect its transistors below</p>
+              </div>
+              <span class="scope-readout-chip" id="chipDieSummary">1,448 MOSFETs · 474.3 MHz</span>
             </div>
-            <span class="scope-readout-chip" id="chipDieSummary">1,448 MOSFETs · 474.3 MHz</span>
+            <div class="canvas-frame canvas-die3d">
+              <div class="figure-heading" data-phone>
+                <div>
+                  <h2 id="figureTitle">LogicNet</h2>
+                  <p id="figureMetrics"></p>
+                </div>
+                <button id="expandDie" type="button" aria-haspopup="dialog" aria-label="Expand the chip viewer">Expand</button>
+              </div>
+              <div class="die-plot">
+                <canvas id="cvSilicon3D" tabindex="0" width="840" height="480" aria-label="3D circuit layout. Arrow keys rotate, plus and minus zoom, Enter selects the next gate."></canvas>
+                <div id="raceTimes" data-phone>
+                  <button type="button" id="finishLogic" class="finish-mark">
+                    <strong>LogicNet</strong><span class="finish-time"></span>
+                    <span class="finish-track"><span class="finish-bar"></span></span>
+                    <span class="finish-state"></span>
+                  </button>
+                  <button type="button" id="finishTree" class="finish-mark">
+                    <strong>Trees</strong><span class="finish-time"></span>
+                    <span class="finish-track"><span class="finish-bar"></span></span>
+                    <span class="finish-state"></span>
+                  </button>
+                </div>
+              </div>
+              <div class="gesture-row" data-phone>
+                <span id="gestureHint" aria-live="polite">Drag to rotate · Pinch to zoom</span>
+                <a href="#predictBox" id="racePrediction">Predict a decode →</a>
+                <a href="#transistors" id="inspectGate">Inspect gate →</a>
+              </div>
+            </div>
+            <div id="dieTransport" data-phone></div>
           </div>
-          <div class="canvas-frame canvas-die3d">
-            <canvas id="cvSilicon3D" width="840" height="480" aria-label="Interactive 3D 130 nm CMOS silicon die layout and metal routing stack"></canvas>
-          </div>
-          <div class="die-tabs-bar">
+          <div class="die-tabs-bar" id="dieTabs">
             <div class="seg-group" id="dieSelectorTabs" role="group" aria-label="Synthesized 130 nm CMOS silicon dies"></div>
-            <div class="die-cam-btns">
-              <button type="button" id="btnDieIso" class="seg-btn on">3D orbit</button>
-              <button type="button" id="btnDieTop" class="seg-btn">Top view</button>
-              <button type="button" id="btnDieZoomIn" title="Zoom into transistor gates">+</button>
-              <button type="button" id="btnDieZoomOut" title="Zoom out">−</button>
+            <div class="die-cam-btns" id="dieCamera">
+              <button type="button" id="btnDieIso" class="seg-btn on" aria-pressed="true">3D orbit</button>
+              <button type="button" id="btnDieTop" class="seg-btn" aria-pressed="false">Top view</button>
+              <button type="button" id="btnDieZoomIn" title="Zoom into transistor gates" aria-label="Zoom in">+</button>
+              <button type="button" id="btnDieZoomOut" title="Zoom out" aria-label="Zoom out">−</button>
               <button type="button" id="btnDieReset" title="Reset 3D camera">↺ Reset</button>
             </div>
           </div>
           <!-- 3D Layer Explosion, Picosecond STA Wavefront Scrubber & Dual-Die Race Bar -->
-          <div class="die-theatre-bar" role="group" aria-label="3D Z-layer explosion and picosecond wavefront controls">
+          <div class="die-theatre-bar" id="dieTiming" role="group" aria-label="Layer spacing and signal time">
             <label class="die-slider-field" for="dieExplodeSlider">
               <span>Layer spacing: <strong id="valDieExplode">2.4×</strong></span>
               <input type="range" id="dieExplodeSlider" min="1.0" max="7.0" step="0.1" value="2.4">
@@ -76,6 +107,7 @@
               <input type="range" id="diePsSlider" min="0" max="2070.4" step="0.1" value="2070.4">
             </label>
           </div>
+          <div class="chip-outputs" id="chipOutputs" data-phone></div>
           <div class="die-layer-toggles" id="dieLayerToggles" role="group" aria-label="CMOS wafer physical layer visibility">
             <label class="layer-chip"><input type="checkbox" data-layer="wells" checked><span class="swatch sw-emerald"></span>Wells &amp; diffusion</label>
             <label class="layer-chip"><input type="checkbox" data-layer="poly" checked><span class="swatch sw-crimson"></span>Poly gates</label>
@@ -88,7 +120,7 @@
         </div>
 
         <!-- Right: Silicon Metrics, Transistor Cone Inspector & Binary .GDS / Tiny Tapeout Downloads -->
-        <div class="xray-col">
+        <div class="xray-col" id="dieDetails">
           <div class="subcard">
             <div class="synth-head-row">
               <h3 id="dieScoreTitle">Modeled timing &amp; area</h3>
@@ -132,7 +164,7 @@
             <div class="scope-card-head">
               <div>
                 <h3 id="mosfetCardTitle">Inside a transistor switch</h3>
-                <p class="scope-sub">Drag to orbit 3D cutaway · Amber = PMOS hole inversion channel (<code>0.0V</code> gate) · Emerald = NMOS electron channel (<code>1.8V</code> gate)</p>
+                <p class="scope-sub">Drag to rotate. Amber shows conducting PMOS channels and green shows conducting NMOS channels.</p>
               </div>
               <button type="button" class="seg-btn" id="btnMosfetReset">↺ Reset Cutaway</button>
             </div>
@@ -143,13 +175,14 @@
 
           <div class="mosfet-probe-col">
             <div class="synth-head-row">
-              <h3>Interactive <code>130 nm</code> Polysilicon Gate Finger Toggles</h3>
+              <h3>Switch an input</h3>
               <span class="zero-dsp-badge" id="mosfetSyncBadge">Live Wafer Netlist</span>
             </div>
             <p class="scope-sub" style="margin-bottom:8px;">
-              Tap any input pin below to manually flip its <code>130 nm</code> polysilicon gate finger between <code>0.0V (VSS)</code> and <code>1.8V (VDD)</code> and watch the 3D PMOS/NMOS inversion channels switch live:
+              Flip a pin between 0 V and 1.8 V. Watch which channels conduct and how the output changes.
             </p>
             <div class="mosfet-pin-row" id="mosfetPinButtons" role="group" aria-label="Interactive 130 nm polysilicon gate finger voltage toggles"></div>
+            <a class="back-to-die" href="#secSilicon3D" data-phone>↑ Back to the chip</a>
             <div class="mono-detail" id="mosfetChannelReadout">
               Loading 130 nm CMOS critical-path transistor cutaway…
             </div>
@@ -157,6 +190,7 @@
         </div>
       </div>
     </section>
+    <dialog id="dieDialog" aria-label="Expanded 3D circuit viewer"></dialog>
 
     <!-- Section 2: Scenario Selector & Predict-First Hardware Challenge -->
     <section class="panel" id="secChallenge" aria-labelledby="hChallenge">
@@ -168,6 +202,9 @@
         <div class="active-run-tag" id="activeScenarioBadge">Scenario: cfo_fsk_mute</div>
       </div>
 
+      <p class="muted-note">Read each radio sample as a point. I is its horizontal position and Q is its height.
+        The analog-to-digital converter (ADC) rounds both values. A full turn around the origin is 256 angle units (brads).
+        Carrier frequency offset (CFO) adds the same extra turn to each step.</p>
       <div class="scenario-groups" id="scenarioGroups" role="navigation" aria-label="Hardware verification scenarios">
         <!-- Populated dynamically from summary.json scenarios grouped into RF Impairments, Acoustic 9.6 kHz OTA, Faults & Jamming -->
       </div>
@@ -635,6 +672,7 @@
         <span class="prov-pill" id="irVerifyBadge">Infrared simulation</span>
       </div>
 
+      <p class="ir-intro">Try a simulated button press below. Compare the incoming pulses with the replay. To inspect one offline from a clone, run <code>python3 -m ir.bench preview</code>. The wiring guide is in <code>docs/IR-BENCH.md</code>.</p>
       <div class="ir-scenario-bar" id="irScenarioBar" role="navigation" aria-label="Verified 38 kHz IR hardware scenarios"></div>
 
       <div class="ir-main-grid">
@@ -643,7 +681,7 @@
           <div class="scope-card-head">
             <div>
               <h3 id="irScopeTitle">Simulated capture and replay · 16 µs per sample</h3>
-              <p class="scope-sub" id="irScopeSub">Top · Incoming infrared marks and filtered input. Bottom · Replayed pulse envelope.</p>
+              <p class="scope-sub" id="irScopeSub">Top to bottom · Gray sensor, blue three-sample filter, green replay.</p>
             </div>
             <span class="scope-readout-chip" id="chipIrStats">68 slots · 16.0 us/tick</span>
           </div>

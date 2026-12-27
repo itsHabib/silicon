@@ -830,8 +830,8 @@
     const rect = typeof canvas.getBoundingClientRect === 'function'
       ? canvas.getBoundingClientRect()
       : { width: canvas.width, height: canvas.height };
-    const w = Math.max(260, Math.floor(rect.width || canvas.width || 960));
-    const h = Math.max(200, Math.floor(rect.height || canvas.height || 300));
+    const w = Math.max(1, Math.floor(rect.width || canvas.width || 960));
+    const h = Math.max(1, Math.floor(rect.height || canvas.height || 300));
     const pw = Math.round(w * dpr);
     const ph = Math.round(h * dpr);
     if (canvas.width !== pw || canvas.height !== ph) {
@@ -880,9 +880,9 @@
 
     // World box: X in [-L, +L] (time), Y in [-1, +1] (In-Phase I), Z in [-1, +1] (Quadrature Q)
     const L = w < 560 ? 1.38 : 1.88;
-    const scaleBase = Math.min(w / (L * 2.62), h / 2.88);
-    const cx = w * 0.50;
-    const cy = h * 0.49;
+    let scaleBase = 1;
+    let cx = 0;
+    let cy = 0;
     const camDist = 5.6;
 
     const project = (wx, wy, wz) => {
@@ -899,6 +899,19 @@
         persp,
       ];
     };
+
+    // Fit the projected time/I/Q box, including the near face, between the readouts.
+    const corners = [];
+    for (const x of [-L, L]) for (const y of [-1, 1]) for (const z of [-1, 1]) {
+      corners.push(project(x, y, z));
+    }
+    const xs = corners.map(p => p[0]);
+    const ys = corners.map(p => p[1]);
+    const xLo = Math.min(...xs), xHi = Math.max(...xs);
+    const yLo = Math.min(...ys), yHi = Math.max(...ys);
+    scaleBase = Math.min(Math.max(1, w - 28) / (xHi - xLo), Math.max(1, h - 66) / (yHi - yLo));
+    cx = (w - (xLo + xHi) * scaleBase) / 2;
+    cy = (h - (yLo + yHi) * scaleBase) / 2;
 
     const spanDen = Math.max(1, wEnd - wStart);
     const uOf = (idx) => -L + ((idx - wStart) / spanDen) * (2 * L);
@@ -1181,7 +1194,7 @@
     // Non-overlapping corner HUD legends (strictly pre-decode neutral I/Q observables)
     const mag = Math.hypot(curI, curQ);
     const phaseDeg = (Math.atan2(curQ, curI) * 180) / Math.PI;
-    const narrowHelix = w < 420;
+    const narrowHelix = w < 560;
     const maxHelixChipW = Math.max(80, w - 16);
     drawChip(
       ctx,
@@ -1193,7 +1206,7 @@
       '#1D4ED8',
       undefined,
       undefined,
-      narrowHelix ? 9.5 : 10.5,
+      narrowHelix ? 11 : 10.5,
       maxHelixChipW
     );
     drawChip(
@@ -1206,7 +1219,7 @@
       '#0F766E',
       undefined,
       undefined,
-      narrowHelix ? 9.5 : 10.5,
+      narrowHelix ? 11 : 10.5,
       maxHelixChipW
     );
 
@@ -1248,13 +1261,35 @@
     const cosP = Math.cos(pitch);
     const sinP = Math.sin(pitch);
 
-    // Adjust fit scale gently when exploded so z5 MET3 never clips off the top edge
-    const explodeFit = isoMode ? 1.0 / (1.0 + (explode - 1.0) * 0.048) : 1.0;
-    const fitFrac = opts.isSplit ? 0.78 : 0.81;
-    const fitHeight = !opts.isSplit && vw >= 1.3 * vh && isoMode ? 0.99 : 0.76;
-    const baseScale = (Math.min(vw * fitFrac, vh * fitHeight) / Math.max(1, diagNm)) * zoom * explodeFit;
-    const ox = vx + vw * (isoMode && explode >= 1.6 && !opts.isSplit ? 0.53 : 0.5) + (cam.panX || 0);
-    const oy = vy + vh * (isoMode ? 0.56 + Math.min(0.11, (explode - 1.0) * 0.02) : 0.51) + (cam.panY || 0);
+    const compact = opts.phone || vw < 520;
+    // Physical 6-stratum Z heights in nm
+    const uZ = Math.max(920, diagNm * (compact ? 0.024 : 0.0128));
+    const zSubBot = isoMode ? -uZ * 1.85 : 0;
+    const zSubTop = 0;
+
+    const thickScale = Math.min(1.85, 0.72 + 0.28 * explode);
+    const z0WellTop = isoMode ? uZ * 0.22 : 0;
+    const z1DiffBot = isoMode ? uZ * 0.72 * explode : 0;
+    const z1DiffTop = z1DiffBot + (isoMode ? uZ * 0.34 * thickScale : 0);
+    const z2PolyBot = isoMode ? uZ * 1.62 * explode : 0;
+    const z2PolyTop = z2PolyBot + (isoMode ? uZ * 0.40 * thickScale : 0);
+    const z3M1Bot = isoMode ? uZ * 2.68 * explode : 0;
+    const z3M1Top = z3M1Bot + (isoMode ? uZ * 0.42 * thickScale : 0);
+    const z4M2Bot = isoMode ? uZ * 3.92 * explode : 0;
+    const z4M2Top = z4M2Bot + (isoMode ? uZ * 0.44 * thickScale : 0);
+    const z5M3Bot = isoMode ? uZ * 5.24 * explode : 0;
+    const z5M3Top = z5M3Bot + (isoMode ? uZ * 0.48 * thickScale : 0);
+
+    // Fit the full projected stack. Leave room for the desktop layer legend.
+    const layered = !compact && !opts.isSplit && isoMode && explode >= 1.6;
+    const spanX = dw * Math.abs(cosY) + dh * Math.abs(sinY);
+    const spanY = (dw * Math.abs(sinY) + dh * Math.abs(cosY)) * cosP + (z5M3Top - zSubBot) * sinP;
+    const legend = layered ? 104 : 0;
+    const pad = compact ? 14 : 40;
+    const baseScale = Math.min(Math.max(1, vw - legend - pad) / spanX,
+                               Math.max(1, vh - pad) / spanY) * zoom / 1.08;
+    const ox = vx + (vw + legend) / 2 + (cam.panX || 0);
+    const oy = vy + (vh + (z5M3Top + zSubBot) * sinP * baseScale) / 2 + (cam.panY || 0);
 
     const proj = (xNm, yNm, zNm) => {
       const dx = xNm - cxNm;
@@ -1318,24 +1353,6 @@
       return drawQuad(x0, y0, x1, y1, zTop, topCol, strokeCol, lw);
     };
 
-    // Physical 6-stratum Z heights in nm
-    const uZ = Math.max(920, diagNm * 0.0128);
-    const zSubBot = isoMode ? -uZ * 1.85 : 0;
-    const zSubTop = 0;
-
-    const thickScale = Math.min(1.85, 0.72 + 0.28 * explode);
-    const z0WellTop = isoMode ? uZ * 0.22 : 0;
-    const z1DiffBot = isoMode ? uZ * 0.72 * explode : 0;
-    const z1DiffTop = z1DiffBot + (isoMode ? uZ * 0.34 * thickScale : 0);
-    const z2PolyBot = isoMode ? uZ * 1.62 * explode : 0;
-    const z2PolyTop = z2PolyBot + (isoMode ? uZ * 0.40 * thickScale : 0);
-    const z3M1Bot = isoMode ? uZ * 2.68 * explode : 0;
-    const z3M1Top = z3M1Bot + (isoMode ? uZ * 0.42 * thickScale : 0);
-    const z4M2Bot = isoMode ? uZ * 3.92 * explode : 0;
-    const z4M2Top = z4M2Bot + (isoMode ? uZ * 0.44 * thickScale : 0);
-    const z5M3Bot = isoMode ? uZ * 5.24 * explode : 0;
-    const z5M3Top = z5M3Bot + (isoMode ? uZ * 0.48 * thickScale : 0);
-
     const layers = opts.layers || { wells: true, poly: true, rails: true, routing: true, crit: true };
     const coneMode = opts.activeCone || '__all__';
     const selCellId = opts.selectedCellId;
@@ -1348,24 +1365,26 @@
     const coreBbox = die.core_bbox_nm || [0, 0, dw, dh];
     drawQuad(coreBbox[0], coreBbox[1], coreBbox[2], coreBbox[3], zSubTop + 12, '#FAF7F0', '#C8BFA8', 0.9);
 
-    // Physical Micron Scale Bar along front-bottom wafer edge
-    const barUm = dw >= 140000 ? 25 : 10;
-    const barNm = barUm * 1000;
-    const sb0 = proj(dw * 0.06, -dh * 0.045, zSubTop);
-    const sb1 = proj(dw * 0.06 + barNm, -dh * 0.045, zSubTop);
-    ctx.strokeStyle = '#57534E';
-    ctx.lineWidth = 2.0;
-    ctx.beginPath();
-    ctx.moveTo(sb0[0], sb0[1]);
-    ctx.lineTo(sb1[0], sb1[1]);
-    ctx.moveTo(sb0[0], sb0[1] - 3.5);
-    ctx.lineTo(sb0[0], sb0[1] + 3.5);
-    ctx.moveTo(sb1[0], sb1[1] - 3.5);
-    ctx.lineTo(sb1[0], sb1[1] + 3.5);
-    ctx.stroke();
-    ctx.fillStyle = '#57534E';
-    ctx.font = '600 9.5px ui-monospace, SFMono-Regular, Menlo, monospace';
-    ctx.fillText(`${barUm} µm`, (sb0[0] + sb1[0]) * 0.5 - 14, sb0[1] + 12);
+    if (!compact) {
+      // Physical Micron Scale Bar along front-bottom wafer edge
+      const barUm = dw >= 140000 ? 25 : 10;
+      const barNm = barUm * 1000;
+      const sb0 = proj(dw * 0.06, -dh * 0.045, zSubTop);
+      const sb1 = proj(dw * 0.06 + barNm, -dh * 0.045, zSubTop);
+      ctx.strokeStyle = '#57534E';
+      ctx.lineWidth = 2.0;
+      ctx.beginPath();
+      ctx.moveTo(sb0[0], sb0[1]);
+      ctx.lineTo(sb1[0], sb1[1]);
+      ctx.moveTo(sb0[0], sb0[1] - 3.5);
+      ctx.lineTo(sb0[0], sb0[1] + 3.5);
+      ctx.moveTo(sb1[0], sb1[1] - 3.5);
+      ctx.lineTo(sb1[0], sb1[1] + 3.5);
+      ctx.stroke();
+      ctx.fillStyle = '#57534E';
+      ctx.font = '600 9.5px ui-monospace, SFMono-Regular, Menlo, monospace';
+      ctx.fillText(`${barUm} µm`, (sb0[0] + sb1[0]) * 0.5 - 14, sb0[1] + 12);
+    }
 
     const instances = die.instances || [];
     const nInst = instances.length;
@@ -1436,7 +1455,14 @@
           if (qPts[k][1] < minY) minY = qPts[k][1];
           if (qPts[k][1] > maxY) maxY = qPts[k][1];
         }
-        outCellBoxes.push({ dieId: die.die_id, id: inst.id, minX, maxX, minY, maxY });
+        // A clipped or panned gate must never steal a tap from the other die.
+        if (maxX >= vx && minX <= vx + vw && maxY >= vy && minY <= vy + vh) {
+          outCellBoxes.push({
+            dieId: die.die_id, id: inst.id,
+            minX: Math.max(vx, minX), maxX: Math.min(vx + vw, maxX),
+            minY: Math.max(vy, minY), maxY: Math.min(vy + vh, maxY),
+          });
+        }
       }
 
       if (layers.wells && (showCellDetail || inWave || isSel || isProbe) && mac.polygons && mac.polygons.NWELL) {
@@ -1562,7 +1588,8 @@
       const pLo = proj(cxV, cyV, zLo);
       const pHi = proj(cxV, cyV, zHi);
       ctx.strokeStyle = isWave ? '#F59E0B' : (isHigh ? '#2563EB' : 'rgba(120, 113, 108, 0.58)');
-      ctx.lineWidth = isWave ? Math.max(2.0, 2.5 * zoom * 0.7) : Math.max(1.15, 1.7 * zoom * 0.65);
+      ctx.lineWidth = isWave ? Math.max(1.8, 1.75 * zoom)
+        : Math.max(compact ? 0.45 : 0.8, Math.min(1.1 * zoom, (bx[2] - bx[0]) * baseScale));
       ctx.beginPath();
       ctx.moveTo(pLo[0], pLo[1]);
       ctx.lineTo(pHi[0], pHi[1]);
@@ -1695,8 +1722,24 @@
     }
     ctx.globalAlpha = 1.0;
 
+    // The cell footprint is below the routing. Keep its location visible through the stack.
+    if (opts.probeDieId === die.die_id && selCellId != null && outCellBoxes) {
+      const box = outCellBoxes.find(b => b.dieId === die.die_id && b.id === selCellId);
+      if (box) {
+        ctx.beginPath();
+        ctx.arc((box.minX + box.maxX) / 2, (box.minY + box.maxY) / 2,
+          Math.max(8, Math.hypot(box.maxX - box.minX, box.maxY - box.minY) * 0.5), 0, 2 * Math.PI);
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.lineWidth = 5;
+        ctx.stroke();
+        ctx.strokeStyle = '#9A3412';
+        ctx.lineWidth = 2.5;
+        ctx.stroke();
+      }
+    }
+
     // ---- Architectural 3D Stratum Callouts (`explode >= 1.6x`) ----
-    if (isoMode && explode >= 1.6 && !opts.isSplit) {
+    if (layered) {
       const strata = [
         { z: (z5M3Bot + z5M3Top) * 0.5, label: 'z5 MET3', col: '#C2410C' },
         { z: (z4M2Bot + z4M2Top) * 0.5, label: 'z4 MET2 + VIA1', col: '#0369A1' },
@@ -1766,8 +1809,8 @@
     const rect = typeof canvas.getBoundingClientRect === 'function'
       ? canvas.getBoundingClientRect()
       : { width: canvas.width, height: canvas.height };
-    const w = Math.max(280, Math.floor(rect.width || canvas.width || 840));
-    const h = Math.max(260, Math.floor(rect.height || canvas.height || 480));
+    const w = Math.max(1, Math.floor(rect.width || canvas.width || 840));
+    const h = Math.max(1, Math.floor(rect.height || canvas.height || 480));
     const pw = Math.round(w * dpr);
     const ph = Math.round(h * dpr);
     if (canvas.width !== pw || canvas.height !== ph) {
@@ -1807,6 +1850,26 @@
       const rightWave = opts.rightWave || computeWavefrontState(
         opts.rightDie.gate_dag, opts.prevStim, opts.currStim, null, tPs
       );
+
+      if (opts.phone) {
+        // Landscape has room for columns. Reserve the actual HTML control area.
+        const columns = opts.raceLabelHeight > 0;
+        const tileW = columns ? w / 2 : w - Math.min(w / 2, opts.raceLabelWidth || 112);
+        const tileH = columns ? h - opts.raceLabelHeight : h / 2;
+        for (const [i, chip, wave] of [[0, opts.leftDie, leftWave], [1, opts.rightDie, rightWave]]) {
+          const row = { x: columns ? i * tileW : 0, y: columns ? 0 : i * tileH, w: tileW, h: tileH };
+          ctx.save();
+          ctx.beginPath();
+          ctx.rect(row.x, row.y, row.w, row.h);
+          ctx.clip();
+          drawWaferViewport(ctx, row, chip, wave, { ...opts, isSplit: true, explode }, cellBoxes);
+          ctx.restore();
+        }
+        ctx.fillStyle = '#DDD6C7';
+        if (columns) ctx.fillRect(Math.floor(tileW), 0, 1, tileH);
+        else ctx.fillRect(0, Math.floor(tileH), tileW, 1);
+        return { screenCellBoxes: cellBoxes, leftWave, rightWave };
+      }
 
       // Left Viewport: K=6 LUT-LogicNet (1,448 FETs, 2,070.4 ps)
       ctx.save();
@@ -1964,12 +2027,15 @@
 
     drawWaferViewport(
       ctx,
-      { x: 0, y: 12, w, h: h - 28 },
+      opts.phone ? { x: 0, y: 0, w, h } : { x: 0, y: 28, w, h: h - 56 },
       die,
       waveState,
       { ...opts, isSplit: false, explode },
       cellBoxes
     );
+
+    // Compact layouts put the labels in selectable HTML outside the drawing.
+    if (opts.phone) return { screenCellBoxes: cellBoxes, waveState };
 
     const dwUm = (die.die_width_nm / 1000).toFixed(1);
     const dhUm = (die.die_height_nm / 1000).toFixed(1);
@@ -2022,8 +2088,8 @@
     const rect = typeof canvas.getBoundingClientRect === 'function'
       ? canvas.getBoundingClientRect()
       : { width: canvas.width, height: canvas.height };
-    const w = Math.max(260, Math.floor(rect.width || canvas.width || 540));
-    const h = Math.max(220, Math.floor(rect.height || canvas.height || 320));
+    const w = Math.max(1, Math.floor(rect.width || canvas.width || 540));
+    const h = Math.max(1, Math.floor(rect.height || canvas.height || 320));
     const pw = Math.round(w * dpr);
     const ph = Math.round(h * dpr);
     if (canvas.width !== pw || canvas.height !== ph) {
@@ -2067,9 +2133,12 @@
     const halfX = Math.max(1.25, 0.52 * nF + 0.42);
     const halfY = 1.12;
 
-    const scale = Math.min(w / (halfX * 2.72), h / 3.36);
-    const ox = w * 0.50;
-    const oy = h * 0.60;
+    const narrow = w < 480;
+    const projectedWidth = 2 * (halfX * Math.abs(cosY) + halfY * Math.abs(sinY));
+    const projectedHeight = 2 * (halfX * Math.abs(sinY) + halfY * Math.abs(cosY)) * cosP + 1.52 * sinP;
+    const scale = Math.min(Math.max(1, w - 24) / projectedWidth, Math.max(1, h - 68) / projectedHeight);
+    const ox = w * 0.5;
+    const oy = h * 0.5;
 
     // Right-handed 3D semiconductor cutaway coords:
     // x in [-halfX..+halfX] (source->drain), y in [-halfY..+halfY] (-y front NMOS, +y back PMOS N-Well), z vertical stack
@@ -2206,7 +2275,7 @@
 
         // Pin Voltage Callout Tag floating above each 130 nm Polysilicon Gate Bridge
         const pTop = proj(fx, 0, 0.60);
-        const vTag = `${fg.label}=${fg.gateV} (${fg.gateV ? '1.8V' : '0V'})`;
+        const vTag = narrow ? `${fg.label}=${fg.gateV}` : `${fg.label}=${fg.gateV} (${fg.gateV ? '1.8V' : '0V'})`;
         drawChip(
           ctx,
           Math.round(pTop[0] - (vTag.length * 3.1 + 6)),
@@ -2233,29 +2302,31 @@
       drawBox(-halfX, halfX, 0.84, 1.04, 0.58, 0.76, 'rgba(37, 99, 235, 0.72)', '#1D4ED8', '#1E40AF', '#1E3A8A', 0.85);
       drawBox(-halfX, halfX, -1.04, -0.84, 0.58, 0.76, 'rgba(100, 116, 139, 0.68)', '#475569', '#334155', '#1E293B', 0.85);
 
-      // Crisp opaque rail badges with >7:1 contrast and zero bar overlap
-      const pVdd = proj(halfX * 0.48, 1.04, 0.84);
-      const pVss = proj(halfX * 0.18, -1.04, 0.25);
-      drawChip(
-        ctx,
-        Math.min(w - 118, Math.max(8, Math.round(pVdd[0] - 20))),
-        Math.max(8, Math.round(pVdd[1] - 18)),
-        'MET1 VDD (1.8V)',
-        '#1D4ED8',
-        'rgba(239, 244, 255, 0.94)',
-        '#93C5FD',
-        8.8
-      );
-      drawChip(
-        ctx,
-        Math.min(w - 118, Math.max(8, Math.round(pVss[0] - 10))),
-        Math.min(h - 26, Math.round(pVss[1] + 6)),
-        'MET1 VSS (0.0V)',
-        '#334155',
-        'rgba(248, 250, 252, 0.94)',
-        '#CBD5E1',
-        8.8
-      );
+      if (!narrow) {
+        // Crisp opaque rail badges with >7:1 contrast and zero bar overlap
+        const pVdd = proj(halfX * 0.48, 1.04, 0.84);
+        const pVss = proj(halfX * 0.18, -1.04, 0.25);
+        drawChip(
+          ctx,
+          Math.min(w - 118, Math.max(8, Math.round(pVdd[0] - 20))),
+          Math.max(8, Math.round(pVdd[1] - 18)),
+          'MET1 VDD (1.8V)',
+          '#1D4ED8',
+          'rgba(239, 244, 255, 0.94)',
+          '#93C5FD',
+          8.8
+        );
+        drawChip(
+          ctx,
+          Math.min(w - 118, Math.max(8, Math.round(pVss[0] - 10))),
+          Math.min(h - 26, Math.round(pVss[1] + 6)),
+          'MET1 VSS (0.0V)',
+          '#334155',
+          'rgba(248, 250, 252, 0.94)',
+          '#CBD5E1',
+          8.8
+        );
+      }
 
       // MET1 Output Drain Strap (Y / Q) bridging PMOS drain & NMOS drain on right side
       if (cellState.outputPin) {
@@ -2283,14 +2354,16 @@
       '#1A1917',
       undefined,
       undefined,
-      w < 380 ? 9.4 : 10.5,
+      narrow ? 11 : 10.5,
       maxMosfetChipW
     );
 
-    const pSubPt = proj(-halfX + 0.08, -halfY - 0.12, -0.58);
-    ctx.fillStyle = '#57534E';
-    ctx.font = '600 9.0px ui-monospace, SFMono-Regular, Menlo, monospace';
-    ctx.fillText('P-SUB (0.0V)', Math.max(6, Math.min(w - 92, pSubPt[0] - 18)), Math.min(h - 34, pSubPt[1] + 6));
+    if (!narrow) {
+      const pSubPt = proj(-halfX + 0.08, -halfY - 0.12, -0.58);
+      ctx.fillStyle = '#57534E';
+      ctx.font = '600 9.0px ui-monospace, SFMono-Regular, Menlo, monospace';
+      ctx.fillText('P-SUB (0.0V)', Math.max(6, Math.min(w - 92, pSubPt[0] - 18)), Math.min(h - 34, pSubPt[1] + 6));
+    }
 
     if (cellState.outputPin) {
       const outP = cellState.outputPin;
@@ -2304,11 +2377,11 @@
         outP.voltage === 1 ? '#15803D' : '#1D4ED8',
         outP.voltage === 1 ? '#ECFDF3' : '#EFF4FF',
         outP.voltage === 1 ? '#86EFAC' : '#93C5FD',
-        w < 380 ? 9.2 : 9.8,
+        narrow ? 11 : 9.8,
         maxMosfetChipW
       );
     } else {
-      drawChip(ctx, 8, h - 26, cellState.expr, '#57534E', undefined, undefined, w < 380 ? 9.2 : 9.8, maxMosfetChipW);
+      drawChip(ctx, 8, h - 26, cellState.expr, '#57534E', undefined, undefined, narrow ? 11 : 9.8, maxMosfetChipW);
     }
 
     return cellState;
@@ -2325,6 +2398,7 @@
     pickDefaultMosfetCellId,
     extractCellPinState,
     drawHelix3D,
+    formatDieLiveOutputBadge,
     drawWafer3D,
     drawMosfetMicroscope3D,
   };

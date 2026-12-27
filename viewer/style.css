@@ -1767,3 +1767,287 @@ button:disabled {
     animation: none !important;
   }
 }
+
+/* On a phone the same instrument moves into a single column or a modal for two-handed use. */
+#cvSilicon3D:focus-visible {
+  outline: 3px solid var(--cobalt);
+  outline-offset: -3px;
+}
+.die-plot { position: relative; }
+#dieDialog {
+  background: var(--bg);
+  color: var(--ink);
+  width: 100%;
+  height: 100%;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  padding: max(env(safe-area-inset-top), 10px) max(env(safe-area-inset-right), 10px)
+           max(env(safe-area-inset-bottom), 10px) max(env(safe-area-inset-left), 10px);
+  margin: 0;
+  border: 0;
+  overscroll-behavior: contain;
+}
+.viewing-chip { overflow: hidden; }
+.phone .bench-shell { padding: 14px 12px 40px; }
+.phone .inst-header {
+  display: block;
+  position: relative;
+  border: 0;
+  padding: 0 3px;
+  margin-bottom: 12px;
+}
+.phone .eyebrow { font-size: .66rem; margin-bottom: 4px; }
+.phone .inst-title-block h1 {
+  font-size: clamp(1.27rem, 6.4vw, 1.8rem);
+  letter-spacing: -.035em;
+  margin-right: 86px;
+}
+.phone-intro {
+  margin-top: 9px;
+  color: var(--ink-2);
+  font-size: .95rem;
+  line-height: 1.42;
+  text-wrap: pretty;
+}
+.phone-intro a, .gesture-row a, .back-to-die {
+  color: var(--cobalt);
+  font-weight: 620;
+  text-underline-offset: 3px;
+}
+.nav-toggle {
+  position: absolute;
+  right: 0;
+  top: 0;
+  padding: 6px 10px;
+  font-size: .83rem;
+  border-radius: 12px;
+  background: var(--scope-bg);
+}
+.nav-toggle::after {
+  content: '';
+  width: 7px;
+  height: 7px;
+  margin: -3px 0 0 3px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+}
+.nav-toggle[aria-expanded=true]::after { transform: rotate(225deg); margin-top: 4px; }
+.phone .studio-nav {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  text-align: left;
+  padding: 4px 12px;
+  gap: 0 10px;
+  margin-top: 10px;
+  background: var(--well);
+  border-radius: 10px;
+}
+.phone .studio-nav a { min-height: 44px; padding: 11px 0; }
+.phone #secSilicon3D, .phone #dieCard, .phone .mosfet-stage-card, .phone .helix-card {
+  padding: 0;
+  border: 0;
+  background: var(--bg);
+  box-shadow: none;
+}
+.phone #secSilicon3D { scroll-margin-top: 6px; }
+.phone .silicon-3d-grid, .phone .mosfet-stage-grid {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+.phone .canvas-die3d, .phone .canvas-mosfet3d, .phone .canvas-helix3d {
+  border-radius: 14px;
+  box-shadow: 0 2px 5px rgba(95, 75, 36, .06);
+  border-color: var(--border);
+}
+.figure-heading, .gesture-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 9px 12px;
+}
+.figure-heading { border-bottom: 1px solid var(--scope-grid); }
+#figureTitle {
+  font-size: 1.15rem;
+  line-height: 1.22;
+  font-weight: 680;
+  letter-spacing: -.02em;
+}
+#figureMetrics {
+  font-size: .8rem;
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+  margin-top: 3px;
+}
+#expandDie {
+  background: var(--scope-bg);
+  border-color: var(--border);
+  padding: 7px 10px;
+  font-size: .81rem;
+  border-radius: 9px;
+}
+.gesture-row {
+  border-top: 1px solid var(--scope-grid);
+  font-size: .8rem;
+  color: var(--ink-2);
+  padding-block: 0;
+}
+.gesture-row a, .back-to-die { display: inline-flex; align-items: center; min-height: 44px; }
+.gesture-row a { flex-shrink: 0; }
+.phone .die-plot { height: clamp(224px, min(81vw, 38svh), 420px); }
+.phone .racing .die-plot { height: clamp(302px, min(98vw, 46svh), 540px); }
+.phone .canvas-die3d canvas { height: 100%; }
+.phone #cvSilicon3D, .phone #cvMosfet3D, .phone #cvHelix3D { touch-action: pan-y; }
+.phone #dieDialog #cvSilicon3D { touch-action: none; }
+#raceTimes {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: clamp(108px, 32%, 150px);
+  display: grid;
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+}
+.finish-mark {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  background: var(--scope-bg);
+  border: 0;
+  border-left: 1px solid var(--border);
+  border-radius: 0;
+  padding: 6px 10px;
+  font-size: .83rem;
+  font-variant-numeric: tabular-nums;
+}
+.finish-mark:focus-visible { outline-offset: -3px; }
+.finish-mark + .finish-mark { border-top: 1px solid var(--border); }
+.finish-mark strong { font-size: .94rem; letter-spacing: -.02em; }
+.finish-track { width: 100%; height: 5px; border-radius: 3px; background: var(--well-2); }
+.finish-bar { display: block; height: 100%; background: var(--cobalt); border-radius: inherit; }
+.finish-state { color: var(--cobalt); font-size: .77rem; }
+.settled .finish-bar { background: var(--emerald); }
+.settled .finish-state { color: var(--emerald); }
+.phone #dieTransport { margin-top: 10px; }
+.phone #dieActions {
+  display: grid;
+  grid-template-columns: 1fr 1.15fr;
+  gap: 7px;
+}
+.phone #dieActions button { padding: 7px 2px; font-size: .87rem; border-radius: 10px; }
+.phone #dieTiming {
+  background: transparent;
+  border: 0;
+  padding: 3px;
+  gap: 16px;
+  margin: 10px 0 0;
+}
+.phone .die-slider-field { font-size: .84rem; gap: 0; }
+.phone .die-slider-field strong { display: block; margin-top: 2px; font-size: .94rem; }
+.phone .die-slider-field input { margin-top: -2px; }
+.phone #dieCamera {
+  display: grid;
+  grid-template-columns: 1fr 1fr 44px 44px 1fr;
+  gap: 4px;
+  width: 100%;
+}
+.phone #dieCamera button { font-size: .8rem; padding: 5px 1px; border-radius: 8px; }
+.phone #btnDieZoomIn, .phone #btnDieZoomOut { font-size: 1.2rem; }
+.phone #dieTabs { margin: 14px 0 0; }
+.phone #dieSelectorTabs {
+  display: grid;
+  width: 100%;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+}
+.phone #dieSelectorTabs button { font-size: .85rem; }
+.chip-outputs { color: var(--ink-2); font-size: .84rem; white-space: pre-line; margin: 12px 3px; }
+.phone #transistors { scroll-margin-top: 12px; margin-top: 18px; }
+.phone .mosfet-canvas-col .scope-card-head { flex-wrap: nowrap; }
+.phone #btnMosfetReset { padding: 5px; font-size: .78rem; min-width: 82px; }
+.phone .scope-sub { font-size: .86rem; line-height: 1.4; }
+.phone .mosfet-pin-row button { min-height: 44px; font-size: .82rem; }
+.phone #cvMosfet3D, .phone #cvHelix3D { height: clamp(284px, 86vw, 380px); }
+.phone .scope-card, .phone .subcard, .phone .xray-col { min-width: 0; }
+.phone .helix-head-right { max-width: 100%; flex-wrap: wrap; }
+.phone .helix-card { background: var(--card); }
+#dieDialog #dieInstrument {
+  display: grid;
+  grid-template-rows: minmax(315px, 1fr) auto;
+  min-height: 100%;
+  height: 100%;
+}
+#dieDialog .canvas-die3d {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+#dieDialog .die-plot { height: 100%; min-height: 0; }
+@media (max-width: 354px) {
+  .phone .bench-shell { padding-inline: 8px; }
+  .phone .eyebrow { letter-spacing: .045em; }
+  .phone .gesture-row, .phone .figure-heading { padding-inline: 8px; }
+  .phone #figureMetrics, .phone .gesture-row { font-size: .75rem; }
+  .phone #dieActions button { font-size: .8rem; }
+  .phone #dieCamera button { font-size: .75rem; }
+  .phone #btnDieZoomIn, .phone #btnDieZoomOut { font-size: 1rem; }
+}
+@media (orientation: landscape) and (max-height: 540px) {
+  .phone .inst-header { margin: 0 0 6px; }
+  .phone .inst-title-block h1 { font-size: 1.36rem; }
+  .phone .phone-intro { margin-top: 4px; }
+  .phone #dieInstrument, #dieDialog #dieInstrument {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(242px, 34%);
+    grid-template-rows: 1fr;
+    align-items: center;
+    gap: 10px;
+  }
+  .phone .die-plot, .phone .racing .die-plot { height: clamp(204px, 60svh, 346px); }
+  .phone #dieTransport { margin: 0; }
+  .phone #dieActions { grid-template-columns: 1fr; }
+  .phone #dieTiming { margin: 7px 0; gap: 6px; }
+  .phone #dieCamera { grid-template-columns: 1fr 1fr 1fr 1fr 1fr; }
+  .phone #dieCamera button { font-size: .76rem; line-height: 1.18; }
+  #dieDialog .canvas-die3d { height: 100%; }
+  #dieDialog .die-plot { height: 100%; }
+}
+
+.ir-intro { color: var(--ink-2); max-width: 86ch; margin: 0 0 14px; line-height: 1.5; }
+.ir-intro code { overflow-wrap: anywhere; }
+.phone .ir-scenario-bar {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  padding: 4px 1px 9px;
+  gap: 8px;
+  scroll-snap-type: x proximity;
+  scroll-padding: 2px;
+}
+.phone .ir-scenario-bar .sc-pill {
+  flex: 0 0 76%;
+  font-size: .83rem;
+  scroll-snap-align: start;
+  white-space: normal;
+}
+.phone .ir-scope-col { padding: 8px; }
+.phone .ir-scope-col .scope-card-head { margin: 0; gap: 6px; }
+@media (orientation: landscape) and (min-width: 635px) and (max-height: 540px) {
+  .phone #raceTimes {
+    inset: auto 0 0;
+    width: 100%;
+    height: 61px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: 1fr;
+  }
+  .phone .finish-mark {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    text-align: left;
+    gap: 2px 7px;
+    border-top: 1px solid var(--border);
+    font-size: .77rem;
+    padding: 6px 8px;
+  }
+  .phone .finish-mark:first-child { border-left: 0; }
+  .phone .finish-mark strong { font-size: .84rem; }
+  .phone .finish-state { text-align: right; }
+}

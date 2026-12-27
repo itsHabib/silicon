@@ -1,7 +1,7 @@
 """End-to-End Silicon Lab M2 Build, Proof, Synthesis, and Verified Bundle Packager (`run_m2.py`).
 
 Executes the complete Milestone 2 pipeline locally on this Mac:
-  1. Generates leak-free SHA-256 group-split multi-modulation RF & acoustic I/Q datasets.
+  1. Splits RF episodes and checks acoustic recordings for reuse across partitions.
   2. Runs Specialist Workshop Symbolic AST X-Ray on the classical baseline + stage ceiling analysis.
   3. Fits quantized Oblivious GBDT Ensemble & K=6 LUT-LogicNet on `train` groups only.
   4. Compiles synthesizable SystemVerilog (`gbdt_core.sv`, `logicnet_core.sv`) with 0 multipliers.
@@ -192,9 +192,13 @@ def build_m2(out_root: Path | None = None, log=print) -> Path:
         raise RuntimeError(f"Escape hatches detected: {hatches}")
     log(f"[1/7] Escape-hatch gate clean across {len(code_files)} M2 source files.")
 
-    # 2. Leak-free dataset generation & group-split verification
+    # 2. Episode and acoustic recording separation
     records = generate_training_dataset(seed=20261225, episodes_per_mod=45, widths=(10, 6, 4))
     split_groups = verify_zero_group_leakage(records)
+    acoustic_sources = {
+        split: len({r["source_sha256"] for r in records if "source_sha256" in r and r["split"] == split})
+        for split in split_groups
+    }
     train_rows = [r for r in records if r["split"] == "train"]
     holdout_rows = [r for r in records if r["split"] == "holdout"]
     log(
@@ -534,6 +538,7 @@ def build_m2(out_root: Path | None = None, log=print) -> Path:
             "train_records": len(train_rows),
             "holdout_records": len(holdout_rows),
             "disjoint_groups": split_groups,
+            "distinct_acoustic_sources": acoustic_sources,
         },
         "workshop_proofs": {
             "classical_xray": xray_report,

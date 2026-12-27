@@ -1126,7 +1126,7 @@ class Replay(BaseHTTPRequestHandler):
             return
 
         try:
-            reply = send_nano_json_command(port, nano_cmd, timeout_s=3.2)
+            reply = send_nano_json_command(port, nano_cmd, timeout_s=3.2, handshake=True)
         except (OSError, TimeoutError, ValueError, RuntimeError) as exc:
             self._send_json(502, {"error": f"Nano USB serial communication error: {exc}"})
             return

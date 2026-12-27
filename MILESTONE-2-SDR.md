@@ -48,9 +48,9 @@
 ## Implementation
 
 ### Layer 1 · Working End-to-End Silicon Skeleton
-- Keep all 10-, 6- and 4-bit versions of a burst in the same split using one `group_id`. Deterministic `sdr/` complex baseband & `9.6 kHz` acoustic WAV transceiver generating leak-free group-split training, validation, and sealed holdout bursts across all 5 modulations and 8 remote buttons.
+- Keep all 10-, 6- and 4-bit versions of a burst in the same split using one `group_id`. Generate simulated baseband and `9.6 kHz` acoustic bursts across five modulations and eight buttons. Hash the source WAV before room effects and quantization. Keep training fixed and skip known sources in later splits. The default run has 25 distinct training sources, 8 for validation and 7 for holdout. All are synthetic.
 - Synthesizable zero-multiplier `rtl_m2/` streaming front-end (`cordic_vec.sv`, `dsp_frontend.sv`) + `receiver_top.sv` with one decision core at a time (`classical_core.sv`, `gbdt_core.sv` or `logicnet_core.sv` from the M2 bundle’s `cores/` directory) compiling cleanly under `iverilog -g2012` and `yosys` (`synth_ice40` & `synth_xilinx -family xc7`) with **`0` DSP multiplier cells**.
-- One command (`python3 run_m2.py`) fits leak-free models, X-rays the baseline, emits SystemVerilog, runs `vvp` hardware verification, runs 18 Yosys synthesis passes, verifies acoustic WAV loopback, and writes a SHA-256-sealed bundle served by `python3 serve.py`.
+- One command (`python3 run_m2.py`) fits the models on the training split, X-rays the baseline, emits SystemVerilog, runs `vvp` hardware verification, runs 18 Yosys synthesis passes, verifies acoustic WAV loopback, and writes a SHA-256-sealed bundle served by `python3 serve.py`.
 
 ### Layer 2 · Noise, fault injection and cost
 - **100% Cycle-Accurate Bit-Exact Parity (`0` mismatches):** Every output wire (`env`, `phi`, `mod_class`, `sym_strobe`, `raw_bit`, `fsm_state`, `crc_ok`, `frame_valid`, `decoded_button`, `ood_alert`) in Python fixed-point reference matches `vvp` SystemVerilog simulation cycle-for-cycle across `50,000+` streaming `I/Q` samples.

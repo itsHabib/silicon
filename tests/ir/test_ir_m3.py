@@ -2,17 +2,23 @@
 
 from __future__ import annotations
 
+from argparse import Namespace
+from contextlib import redirect_stdout
+import io
 import json
 import os
 from pathlib import Path
 import pty
 import re
+import select
 import subprocess
 import tempfile
 import threading
 import unittest
+from unittest.mock import patch
 
 from ir import (
+    bench,
     ALL_BUTTON_IDS,
     IR_BUTTONS,
     IR_PROTO_NEC,
@@ -111,14 +117,24 @@ _MOCK_AVR_IO_H = """#pragma once
 #define PD3 3
 #define PB1 1
 
+extern volatile uint8_t PINB;
 struct MockTimer1Counter {
   uint16_t v = 0U;
-  MockTimer1Counter& operator=(uint16_t nv) { v = nv; return *this; }
-  operator uint16_t() { v = static_cast<uint16_t>(v + 4000U); return v; }
+  const uint16_t *d9 = nullptr;
+  bool edge = false;
+  MockTimer1Counter& operator=(uint16_t nv) { v = nv; edge = false; return *this; }
+  operator uint16_t() {
+    if (!d9) { v = static_cast<uint16_t>(v + 4000U); return v; }
+    if (!edge && ++v == 2U * *d9) {
+      PINB ^= _BV(PB1);
+      ++d9;
+      edge = true;
+    }
+    return v;
+  }
 };
 
 extern volatile uint8_t PIND;
-extern volatile uint8_t PINB;
 extern volatile uint8_t DDRD;
 extern volatile uint8_t PORTD;
 extern volatile uint8_t TCCR1A;
@@ -143,6 +159,134 @@ volatile uint8_t TCNT2 = 0U;
 volatile uint8_t OCR2A = 0U;
 volatile uint8_t OCR2B = 0U;
 """
+
+
+class TestBench(unittest.TestCase):
+    """No physical serial devices are opened."""
+
+    def exercise(self, args, replies):
+        master, slave = pty.openpty()
+        port = os.ttyname(slave)
+        requests = []
+        out = io.StringIO()
+
+        def respond():
+            line = bytearray()
+            while True:
+                if not select.select([master], [], [], 0.05)[0]:
+                    if done.is_set():
+                        return
+                    continue
+                line.extend(os.read(master, 512))
+                while b"\n" in line:
+                    raw, _, line = line.partition(b"\n")
+                    requests.append(json.loads(raw))
+                    if replies:
+                        os.write(master, replies.pop(0))
+
+        done = threading.Event()
+        worker = threading.Thread(target=respond, daemon=True)
+        worker.start()
+        try:
+            with patch("ir.bench.list_macos_usb_serial_ports", return_value=[{"device": port}]), redirect_stdout(out):
+                try:
+                    bench.run(Namespace(action=args[0], file=Path(args[1]), port=port))
+                    status = 0
+                except (OSError, ValueError) as exc:
+                    out.write(str(exc))
+                    status = 2
+        finally:
+            done.set()
+            worker.join(timeout=2)
+            os.close(master)
+            os.close(slave)
+        self.assertFalse(worker.is_alive())
+        self.assertFalse(replies, out.getvalue())
+        return status, requests, out.getvalue()
+
+    def test_record_preview_and_replay_once(self):
+        pulses = [round(x) for x in encode_nec_pulses_us(0, 0x47, trail_space_us=7500)]
+        capture = {"event": "ir_capture", "pin": 9, "count": len(pulses), "pulses_us": pulses}
+        event = (json.dumps(capture) + "\n").encode()
+        pong = b'{"event":"pong","bench":2,"tx_pin":3}\n'
+        boot = b'{"event":"boot"}\n'
+        done = b'{"event":"blast_done","count":68,"tx_pin":3,"khz":38}\n'
+        ping = {"cmd": "ping"}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "mute.json"
+            # Simulate a reset. Ignore events before identification and retain
+            # the new capture buffered in the same serial read as the reply.
+            stale = b'{"event":"ir_capture","pin":9,"count":2,"pulses_us":[500,7500]}\n'
+            rc, calls, output = self.exercise(["record", str(path)], [boot + stale, pong + pong + event])
+            self.assertEqual((rc, calls), (0, [ping, ping]), output)
+            self.assertEqual(parse_user_pulses_us(path.read_text()), pulses)
+            self.assertIn("LogicNet  NEC", output)
+            self.assertIn("command 0x47", output)
+            with patch("ir.bench.nano_port") as usb, redirect_stdout(io.StringIO()):
+                bench.main(["preview"])
+                bench.main(["preview", str(path)])
+                with self.assertRaises(FileExistsError):
+                    bench.run(Namespace(action="record", file=path, port="ignored"))
+                usb.assert_not_called()
+            blast = {"cmd": "blast", "khz": 38, "pulses_us": pulses}
+            for reply, status in ((event + done, 0), (boot, 2), (done.replace(b"68", b"66"), 2)):
+                rc, calls, output = self.exercise(["replay", str(path)], [pong, reply])
+                self.assertEqual((rc, calls), (status, [ping, blast]), output)
+            rc, calls, output = self.exercise(["replay", str(path)], [b'{"event":"pong","tx_pin":3}\n'])
+            self.assertEqual((rc, calls), (2, [ping]), output)
+
+    def test_reject_incomplete_or_invalid_frames(self):
+        pulses = [round(x) for x in encode_samsung32_pulses_us(7, 15)]
+        bad = [round(x) for x in encode_samsung32_pulses_us(7, 15, cmd_inv=0)]
+        with redirect_stdout(io.StringIO()), tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "mute.json"
+            self.assertEqual(bench.inspect_frame({"khz": 38, "count": 68, "pulses_us": pulses}), pulses)
+            for malformed in (pulses[:-2], pulses + [500, 7500], bad, pulses[:-1] + [100],
+                              [True] + pulses[1:], [7500] + pulses[1:], [4500, 4500, 50000] + pulses[3:]):
+                frame = {"count": len(malformed), "pulses_us": malformed}
+                wire = (json.dumps(dict(frame, event="ir_capture", pin=9)) + "\n").encode()
+                rc, calls, output = self.exercise(["record", str(path)], [b'{"event":"pong","bench":2,"tx_pin":3}\n' + wire])
+                self.assertEqual((rc, calls), (2, [{"cmd": "ping"}]), output)
+                self.assertFalse(path.exists())
+                path.write_text(json.dumps(dict(frame, khz=38)))
+                with patch("ir.bench._replay") as transmit:
+                    with self.assertRaises(ValueError):
+                        bench.run(Namespace(action="replay", file=path, port="ignored"))
+                    transmit.assert_not_called()
+                path.unlink()
+
+    def test_sketch_capture(self):
+        nec = [round(x) for x in encode_nec_pulses_us(0, 0x47)]
+        with tempfile.TemporaryDirectory() as tmp:
+            inc = Path(tmp)
+            (inc / "Arduino.h").write_text(_MOCK_ARDUINO_H)
+            (inc / "avr").mkdir()
+            (inc / "avr/io.h").write_text(_MOCK_AVR_IO_H)
+            source = inc / "capture.cpp"
+            source.write_text(
+                '#include <cassert>\n'
+                f'#include "{FIRMWARE_INO}"\n'
+                'void run(const uint16_t *edges) {\n'
+                '  g_locked_rx_pin = -1; g_drain_pin = -1; PINB = 0;\n'
+                '  TCNT1.d9 = edges; capture_ir_burst(9);\n'
+                '}\n'
+                'int main() {\n'
+                f'  uint16_t nec[] = {{{",".join(map(str, nec[:-1]))},0}};\n'
+                '  run(nec); assert(g_locked_rx_pin == 9 && g_drain_pin == -1);\n'
+                '  for (int i = 0; i < 67; ++i) assert(g_pulses_us[i] == nec[i]);\n'
+                '  assert(g_pulses_us[67] == 7500);\n'
+                '  uint16_t stuck[] = {9000, 4500, 14000, 500, 0};\n'
+                '  run(stuck); assert(g_locked_rx_pin == -1 && g_drain_pin == 9);\n'
+                '  uint16_t full[138] = {};\n'
+                '  for (int i = 0; i < 135; ++i) full[i] = 550;\n'
+                '  run(full); assert(g_locked_rx_pin == 9 && g_pulses_us[135] == 7500);\n'
+                '  full[135] = full[136] = 550;\n'
+                '  run(full); assert(g_locked_rx_pin == -1 && g_drain_pin == 9);\n'
+                '}\n'
+            )
+            exe = inc / "capture"
+            subprocess.run(["/usr/bin/clang++", "-std=c++17", "-I", tmp, str(source), "-o", str(exe)], check=True)
+            subprocess.run([str(exe)], timeout=5, check=True)
 
 
 class TestMilestone3IrCloner(unittest.TestCase):

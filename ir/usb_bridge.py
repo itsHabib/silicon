@@ -8,6 +8,7 @@ and `62.5 kHz` (`16.0 us`) hardware tick-stream converters.
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 import json
 import math
 import os
@@ -17,7 +18,7 @@ import select
 import termios
 import time
 import tty
-from typing import Any, Sequence
+from typing import Any, Iterator, Mapping, Sequence
 
 from .protocols import CARRIER_HZ_DEFAULT, NOMINAL_TRAIL_SPACE_US, pulses_us_to_tick_stream, tick_stream_to_pulses_us
 
@@ -71,6 +72,96 @@ def _configure_posix_serial(fd: int, baud: int = 115200) -> None:
     termios.tcsetattr(fd, termios.TCSANOW, attrs)
 
 
+class _NanoPort:
+    """Keep one descriptor and preserve events that share a USB read with the reply."""
+
+    def __init__(self, fd: int, timeout_s: float):
+        self.fd = fd
+        self.timeout_s = timeout_s
+        self.buf = bytearray()
+
+    def _write(self, payload: dict[str, Any]) -> None:
+        line = (json.dumps(payload, separators=(",", ":"), allow_nan=False) + "\n").encode()
+        while line:
+            if not select.select([], [self.fd], [], self.timeout_s)[1]:
+                raise TimeoutError("Timed out writing a command to the Nano")
+            n = os.write(self.fd, line)
+            if not n:
+                raise OSError("Nano disconnected during write")
+            line = line[n:]
+
+    def _read(self, deadline: float) -> dict[str, Any]:
+        while time.monotonic() < deadline:
+            if b"\n" not in self.buf:
+                if len(self.buf) > 4096:
+                    raise ValueError("Oversized serial event")
+                remaining = max(0.0, deadline - time.monotonic())
+                if not select.select([self.fd], [], [], remaining)[0]:
+                    break
+                chunk = os.read(self.fd, 512)
+                if not chunk:
+                    raise OSError("Nano disconnected during read")
+                self.buf.extend(chunk)
+                continue
+            raw, _, self.buf = self.buf.partition(b"\n")
+            line = raw.strip()
+            if line.startswith(b"{") and line.endswith(b"}"):
+                msg = json.loads(line)
+                if isinstance(msg, dict):
+                    return msg
+        raise TimeoutError("Timed out waiting for the Nano. Check the port and bench sketch.")
+
+    def request(self, payload: dict[str, Any]) -> dict[str, Any]:
+        wire = dict(payload)
+        if isinstance(wire.get("pulses_us"), (list, tuple)):
+            wire["pulses_us"] = [round(_coerce_pulse_us(v)) for v in wire["pulses_us"]]
+        self._write(wire)
+        deadline = time.monotonic() + self.timeout_s
+        retry_ping = wire.get("cmd") == "ping"
+        while True:
+            msg = self._read(deadline)
+            if msg.get("event") == "ir_capture" or (msg.get("event") == "pong" and wire.get("cmd") != "ping"):
+                continue
+            if msg.get("event") != "boot":
+                return msg
+            # A USB reset may eat the first ping. Never send a second blast.
+            if not retry_ping:
+                raise OSError("Nano reset during the command. No automatic retry.")
+            retry_ping = False
+            self._write(wire)
+            deadline = time.monotonic() + self.timeout_s
+
+    def identify(self) -> None:
+        reply = self.request({"cmd": "ping"})
+        if reply.get("event") != "pong" or reply.get("bench") != 2 or reply.get("tx_pin") != 3:
+            raise ValueError("Expected the current crunchlabs_ir_bench sketch with D3 output")
+
+    def capture(self, timeout_s: float) -> dict[str, Any]:
+        deadline = time.monotonic() + timeout_s
+        msg = self._read(deadline)
+        while msg.get("event") == "pong":  # A delayed reply to a pre-boot ping.
+            msg = self._read(deadline)
+        if msg.get("event") != "ir_capture":
+            raise ValueError("Expected one ir_capture event from the Nano")
+        return msg
+
+
+@contextmanager
+def nano_port(
+    device_path: str | Path, *, baud: int = 115200, timeout_s: float = 3.2, settle_s: float = 0.05
+) -> Iterator[_NanoPort]:
+    """Open once so a DTR reset cannot separate a ping and its subsequent command."""
+    fd = os.open(device_path, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
+    try:
+        _configure_posix_serial(fd, baud=baud)
+        termios.tcflush(fd, termios.TCIFLUSH)
+        if settle_s > 0.0:
+            time.sleep(settle_s)
+        yield _NanoPort(fd, max(0.05, float(timeout_s)))
+    finally:
+        os.close(fd)
+
+
 def send_nano_json_command(
     device_path: str | Path,
     payload: dict[str, Any],
@@ -78,66 +169,19 @@ def send_nano_json_command(
     baud: int = 115200,
     timeout_s: float = 1.5,
     settle_s: float = 0.05,
+    handshake: bool = False,
 ) -> dict[str, Any]:
-    """Send one JSON-line command to the ATmega328P Nano over POSIX `termios` and read JSON reply."""
-    dev_str = str(device_path)
-    wire_payload = dict(payload)
-    if isinstance(wire_payload.get("pulses_us"), (list, tuple)):
-        wire_payload["pulses_us"] = [
-            int(round(_coerce_pulse_us(v))) for v in wire_payload["pulses_us"]
-        ]
-    line_bytes = (json.dumps(wire_payload, separators=(",", ":")) + "\n").encode("utf-8")
-
-    fd = os.open(dev_str, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
-    try:
-        _configure_posix_serial(fd, baud=baud)
-        if settle_s > 0.0:
-            time.sleep(settle_s)
-
-        def _write_all() -> None:
-            written = 0
-            while written < len(line_bytes):
-                _, wlist, _ = select.select([], [fd], [], timeout_s)
-                if not wlist:
-                    raise TimeoutError(f"Timed out writing JSON command to {dev_str}")
-                written += os.write(fd, line_bytes[written:])
-
-        _write_all()
-
-        buf = bytearray()
-        deadline = time.monotonic() + max(0.05, float(timeout_s))
-        resent_after_boot = False
-        while time.monotonic() < deadline:
-            rem = max(0.01, deadline - time.monotonic())
-            rlist, _, _ = select.select([fd], [], [], rem)
-            if not rlist:
-                continue
-            chunk = os.read(fd, 512)
-            if not chunk:
-                continue
-            buf.extend(chunk)
-            while b"\n" in buf:
-                raw_line, _, rest = buf.partition(b"\n")
-                buf = bytearray(rest)
-                text = raw_line.decode("utf-8", errors="replace").strip()
-                if text.startswith("{") and text.endswith("}"):
-                    msg = json.loads(text)
-                    if not isinstance(msg, dict):
-                        continue
-                    ev = msg.get("event")
-                    if ev == "ir_capture":
-                        # Async incoming IR sensor event arrived while awaiting command response; keep reading
-                        continue
-                    if ev == "boot" and not resent_after_boot:
-                        # macOS DTR open reset Optiboot (~1.6s); board is now live in loop(), resend command!
-                        resent_after_boot = True
-                        _write_all()
-                        deadline = max(deadline, time.monotonic() + max(1.0, float(timeout_s)))
-                        continue
-                    return msg
-        raise TimeoutError(f"Timed out waiting for JSON reply from {dev_str}")
-    finally:
-        os.close(fd)
+    """Exchange one command. A handshake before a blast absorbs a possible USB reset."""
+    with nano_port(device_path, baud=baud, timeout_s=timeout_s, settle_s=settle_s) as board:
+        if not handshake or payload.get("cmd") != "blast":
+            return board.request(payload)
+        board.identify()
+        reply = board.request(payload)
+        if (reply.get("event") != "blast_done" or reply.get("tx_pin") != 3
+                or reply.get("khz") != payload.get("khz", 38)
+                or reply.get("count") != len(payload["pulses_us"])):
+            raise ValueError("Replay unconfirmed. Check the device before retrying.")
+        return reply
 
 
 def pulses_us_to_pronto_hex(
@@ -265,6 +309,7 @@ def parse_user_pulses_us(raw_input: str | Sequence[float] | Mapping[str, Any]) -
 __all__ = [
     "PRONTO_CLOCK_HZ",
     "list_macos_usb_serial_ports",
+    "nano_port",
     "parse_user_pulses_us",
     "pronto_hex_to_pulses_us",
     "pulses_us_to_pronto_hex",

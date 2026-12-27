@@ -4,12 +4,12 @@
  * Hardware layout on the mini breadboard:
  *   - 38 kHz 3-pin IR receiver sensor (active-low open-collector demodulated output):
  *     auto-detected across D2..D12 (excluding D3), prioritizing D9 (PB1) on the first
- *     falling carrier mark so zero rewiring is needed.
+ *     low mark. Disconnect other circuits from those pins and D3 first.
  *   - 940 nm IR emitter LED (with current-limiting resistor on D3 / PD3 / OC2B):
- *     driven by hardware Timer2 Phase-Correct 38.0 kHz PWM (33% radiant duty cycle).
- *   - 17-key NEC IR remote or any living-room consumer remote (Samsung, Sony, Philips RC-5).
+ *     driven by hardware Timer2 Phase-Correct ~38 kHz PWM (33% radiant duty cycle).
+ *   - The companion CLI checks single 38 kHz NEC or Samsung32 button frames.
  *
- * Timing architecture (zero micros() interrupt jitter, zero dynamic heap String allocation):
+ * Timing and protocol:
  *   - Timer1 runs continuously at 16 MHz / 8 = 2.0 MHz (`TCCR1B = _BV(CS11)`, 0.5 us/count).
  *   - USB Serial runs at 115200 baud with newline-delimited JSON events & commands:
  *       <- {"event":"ir_capture","pin":9,"count":68,"pulses_us":[9000,4500,562,562,...]}
@@ -28,9 +28,10 @@ namespace {
 constexpr uint32_t kSerialBaud = 115200UL;
 constexpr uint8_t kIrTxPin = 3;                // D3 = PD3 = Timer2 OC2B hardware PWM output
 constexpr uint16_t kMaxCapturePulses = 136U;   // Up to 68 (mark_us, space_us) pairs
-constexpr uint16_t kTimeoutHalfUs = 15000U;    // 7500 us (7.5 ms) end-of-burst framing silence
-constexpr uint16_t kMinMarkHalfUs = 160U;      // 80 us minimum optical carrier mark filter
-constexpr size_t kCmdBufSize = 1152U;
+constexpr uint16_t kGapHalfUs = 15000U;        // 7.5 ms of silence ends a frame
+constexpr uint16_t kMaxMarkHalfUs = 24000U;    // Allow the full 9 ms NEC leader and some drift
+constexpr uint16_t kMinPulseHalfUs = 160U;      // 80 us minimum mark or space
+constexpr size_t kCmdBufSize = 928U;           // 136 five-digit durations plus commas and JSON
 
 // Candidate RX pins scanned on falling edge; D9 (PB1) is checked first.
 constexpr uint8_t kCandidatePins[] = {9, 2, 4, 5, 6, 7, 8, 10, 11, 12};
@@ -41,6 +42,7 @@ char g_cmd_buf[kCmdBufSize];
 size_t g_cmd_len = 0U;
 bool g_cmd_overflow = false;
 int8_t g_locked_rx_pin = -1;
+int8_t g_drain_pin = -1;
 
 inline bool read_nano_pin_fast(uint8_t pin) {
   if (pin < 8U) {
@@ -94,6 +96,15 @@ inline void carrier_space_off() {
 }
 
 int8_t poll_active_low_rx_pin() {
+  // A failed frame can have more edges. Require a full quiet gap before rearming.
+  if (g_drain_pin >= 0) {
+    if (!read_nano_pin_fast(static_cast<uint8_t>(g_drain_pin))) {
+      TCNT1 = 0U;
+    } else if (TCNT1 >= kGapHalfUs) {
+      g_drain_pin = -1;
+    }
+    return -1;
+  }
   if (g_locked_rx_pin >= 0) {
     return read_nano_pin_fast(static_cast<uint8_t>(g_locked_rx_pin)) ? -1 : g_locked_rx_pin;
   }
@@ -110,29 +121,28 @@ void capture_ir_burst(uint8_t active_pin) {
   uint16_t count = 0U;
   bool expecting_low_mark = true;
 
-  while (count < kMaxCapturePulses) {
+  for (;;) {
+    const uint16_t limit = expecting_low_mark ? kMaxMarkHalfUs : kGapHalfUs;
     TCNT1 = 0U;
-    bool timed_out = false;
-    while (read_nano_pin_fast(active_pin) == (!expecting_low_mark)) {
-      if (TCNT1 >= kTimeoutHalfUs) {
-        timed_out = true;
-        break;
-      }
+    while (read_nano_pin_fast(active_pin) != expecting_low_mark && TCNT1 < limit) {
+      // Poll until an edge or the deadline for this level.
     }
-    const uint16_t elapsed_half_us = TCNT1;
-    if (count == 0U && elapsed_half_us < kMinMarkHalfUs) {
-      return;  // Reject sub-80 us ambient optical spike before locking pin
-    }
-    g_pulses_us[count++] = static_cast<uint16_t>((elapsed_half_us + 1U) >> 1U);
-    if (timed_out) {
+    const uint16_t elapsed = TCNT1;
+    if (!expecting_low_mark && elapsed >= kGapHalfUs) {
+      // Only a final space can complete a frame, including at exact capacity.
+      g_pulses_us[count++] = kGapHalfUs / 2U;
       break;
     }
+    if (elapsed < kMinPulseHalfUs || elapsed >= limit || count + 1U >= kMaxCapturePulses) {
+      // Glitch, stuck mark, or no room for a trailing space. Drop the entire frame.
+      g_drain_pin = static_cast<int8_t>(active_pin);
+      TCNT1 = 0U;
+      return;
+    }
+    g_pulses_us[count++] = static_cast<uint16_t>((elapsed + 1U) >> 1U);
     expecting_low_mark = !expecting_low_mark;
   }
 
-  if (count < 2U) {
-    return;
-  }
   g_locked_rx_pin = static_cast<int8_t>(active_pin);
 
   Serial.print(F("{\"event\":\"ir_capture\",\"pin\":"));
@@ -236,7 +246,7 @@ void handle_blast_command(const char* line) {
 
 void process_serial_json_line(const char* line) {
   if (strstr(line, "\"ping\"") != nullptr) {
-    Serial.print(F("{\"event\":\"pong\",\"locked_rx_pin\":"));
+    Serial.print(F("{\"event\":\"pong\",\"bench\":2,\"locked_rx_pin\":"));
     Serial.print(g_locked_rx_pin);
     Serial.print(F(",\"tx_pin\":"));
     Serial.print(kIrTxPin);

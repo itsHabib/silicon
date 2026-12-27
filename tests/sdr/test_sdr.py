@@ -508,6 +508,24 @@ class TestAcousticQuadratureOta(unittest.TestCase):
 class TestLeakFreeDatasetAndScenarios(unittest.TestCase):
     """Tests for `sdr.dataset` SHA-256 group folding, dataset schema, and showcase bursts."""
 
+    def test_acoustic_source_cannot_reappear_under_a_new_episode_id(self) -> None:
+        # The default deck wraps after eight buttons. Episodes 2 and 10 used
+        # to put identical clean audio in holdout and train, respectively.
+        rows = generate_training_dataset(episodes_per_mod=45, widths=(10,))
+        audio = [r for r in rows if r["group_id"].startswith("ep_acoustic_")]
+        ids = {r["group_id"] for r in audio}
+        self.assertIn("ep_acoustic_m1_0010", ids)
+        self.assertNotIn("ep_acoustic_m1_0002", ids)
+        # Also exclude a second simulated room derived from the same source.
+        self.assertIn("ep_acoustic_m2_0001", ids)
+        self.assertNotIn("ep_acoustic_m2_0009", ids)
+        self.assertEqual(len({r["source_sha256"] for r in audio}), len(ACTIVE_MODS) * len(BUTTONS))
+        for split in ("train", "val", "holdout"):
+            self.assertTrue(any(r["split"] == split for r in audio))
+        forged = dict(audio[0], group_id="another_session", split="holdout")
+        with self.assertRaisesRegex(AssertionError, "source reused"):
+            verify_zero_group_leakage([audio[0], forged])
+
     def test_canonical_sha256_group_split_zero_overlap(self) -> None:
         # Verify canonical UTF-8 SHA-256 formula directly
         sample_group = "ep_fsk2_0007"

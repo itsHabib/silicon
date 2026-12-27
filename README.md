@@ -1,29 +1,95 @@
 # Silicon Lab
 
-A remote sends **Mute**, but a slight shift in radio frequency makes the receiver miss the button press. Could a circuit trained on examples recover it? Which design would fit a budget of 2,000 transistors for the decision alone?
+Your radio remote sends **Mute**. One tone means zero and a higher tone means one. Both drift below a fixed cutoff, so the receiver reads only zeros. Every receiver in this experiment gets the original tone measurements before it decides the bits. Can a better rule recover Mute? Would a circuit trained on examples do better?
 
-**[Open the 3D Silicon Studio](https://itshabib.github.io/silicon/)**. Choose **Dual-Die Race**, then **Propagate Wave**. Watch two receiver designs process the same input and compare their delays. Speed alone can’t tell you whether they recover Mute. Choose **Predict a decode** to test your guess. No board or installation required.
+Silicon Lab is a home workshop for building small machines that recognize signals. Try a radio or infrared experiment, turn the decision into digital gates, and see how many transistors and how much time it costs.
 
-The radio sends bits as two tones. We measure their phase change per sample in units of 1/256 of a turn. Normally they read −32 and +32. Imagine subtracting 34 from both readings. A receiver using zero as its only cutoff still has to tell them apart. Its two competitors can also use a moving estimate of the center.
+**[Open the 3D Studio](https://itshabib.github.io/silicon/)** and choose **Dual-Die Race**, then **Propagate Wave**. Two trained designs race on the same readings. LogicNet uses lookup tables. Its rival adds scores from decision trees. A fast answer can be wrong. Choose **Predict a decode** to find out which receivers recovered Mute. On a phone, tap a finish time, drag to rotate, or expand the chip and pinch to zoom. No installation required.
 
-The picture shows a **modeled chip**. A gate combines input bits. Its switches are transistors (MOSFETs). The count covers the decision gates after the radio has measured the signal. The 130 nm label names the modeled manufacturing process.
+Each layer in the picture is part of a modeled 130 nm chip. In the Studio, tap a gate and choose **Inspect gate** on a phone or scroll to the cutaway on desktop. Flip an input to see the switches inside. **Critical path** marks the slowest route. The prediction result tells you whether the receiver got the right command.
 
 ![A simulated 130 nm receiver with its power, signal and transistor layers separated](docs/images/hero-3d-exploded-wafer.png)
 
-## What can I use it for?
+<details>
+<summary>See the Studio on a phone</summary>
 
-- **Check a receiver.** Compare a fixed threshold with two learned circuits on a noisy radio trace. After making a prediction, choose **First Divergence** to see where they disagree. In **Infrared**, compare a distorted input with its filtered and replayed pulses.
-- **Decide whether a model earns its space.** Train on labeled integer readings, compare missed events and false alarms with a simple rule, then check the size of the circuit. The example below works without a board.
-- **Review generated hardware.** Run the [three portable checks](#install-the-portable-skills) against a real file. Catch unsigned comparisons, missing input filters and disconnected wires. The [playbook](docs/LOWER-MODEL-SILICON-PLAYBOOK.md) starts with a one-character bug you can reproduce.
+<img src="docs/images/mobile-chip.png" width="300" alt="A LogicNet chip and touch controls on a phone">
+<img src="docs/images/mobile-race.png" width="300" alt="The same phone comparing both chips at the moment LogicNet settles">
+
+</details>
+
+## What do you want to build?
+
+| Start here | What you can try | What you need |
+| --- | --- | --- |
+| [A spare remote button](docs/IR-BENCH.md) | Inspect a simulated Mute command. Record one press from your own remote and send it back to your TV. | Python for the preview. A classic ATmega328P Nano, a 38 kHz receiver and a 940 nm LED with a resistor for replay. |
+| [A radio with two bits per sample](docs/HOME-LAB.md) | Each sample is a pair of readings. Keep only their signs. Count how many complete commands survive. | Python. Uses simulated signals. |
+| [A learned circuit](#build-your-first-circuit) | Train a signal detector and compare it with two thresholds. Take home tested SystemVerilog and a 3D model. | Python, Icarus Verilog and Yosys. |
+| [Three portable hardware checks](docs/LOWER-MODEL-SILICON-PLAYBOOK.md) | Catch a signed comparison bug, missing pulse filter or broken wire. | Python. [Install the skills](#install-the-portable-skills) or run the scripts directly. |
+
+**Try both signal experiments.** These commands use Python 3.12 or later and the standard library. They never open a device.
+
+```sh
+git clone https://github.com/itsHabib/silicon.git
+cd silicon
+python3 -m ir.bench preview
+python3 -m sdr.quadrants
+```
+
+The first prints two decodes of the same synthetic button. The second recovers **28 of 55** simulated radio commands using only signs. This test is given the packet start and signal format. Its score can’t be compared directly with a full receiver that must find both. The [project notebook](docs/HOME-LAB.md) explains the shortcut. It also sketches a camera-free hand dial, a remote that tries to recognize a ceiling bounce and a pen that turns a desk into a touch surface.
+
+## Where does the intelligence go?
+
+A **software-defined radio (SDR)** processes radio samples in code. Here you can follow a decision from a Python receiver into wires. The radio example uses a simulated signal. The [audio experiment](https://itshabib.github.io/silicon/#secLive) plays a related signal through a speaker. The [infrared bench](https://itshabib.github.io/silicon/#secIrCloner) uses pulses of light.
+
+1. **Measure.** The [front end](rtl_m2/dsp_frontend.sv) extracts readings such as signal strength and frequency relative to a moving center.
+2. **Learn.** The computer fits comparisons and truth tables. In the radio [LogicNet design](compiler/logicnet.py), six yes/no answers select one of 64 possible output bits in a lookup table. During inference the gates implement those choices directly.
+3. **Share.** The [tree design](compiler/gbdt.py) uses 48 split decisions but needs only 20 distinct comparisons. One comparator can feed many branches. Adding the tree scores still takes time.
+4. **Remember.** A [state machine](rtl_m2/packet_fsm.sv) tracks where the receiver is in the packet. It checks the device, button and checksum. The learned circuit handles the uncertain bit decision.
+5. **Check.** Simulate the emitted SystemVerilog against the Python model, then compare decoded commands against their actual labels. A perfect hardware match can reproduce a model’s mistakes perfectly.
+
+### Would correcting the frequency alone fix Mute?
+
+Plot two successive samples as arrows from the origin. The first number, I, points along the horizontal axis. The second, Q, points along the vertical axis. An arrow changing from rightward `(10, 0)` to upward `(0, 10)` turns a quarter turn counterclockwise. The receiver counts one full turn as 256, so this change is +64. Clockwise changes are negative.
+
+Imagine two tones at −32 and +32 per sample. Subtract 34 from each. Both now fall below zero. In the simulated Studio trace at cycle 175, the 16 phase changes at cycles 160–175 sum to −36. Subtract the estimated center of −761 and you get **+725**. A simple sign check now gives the correct bit.
+
+<details>
+<summary>Where did −761 come from?</summary>
+
+During the packet’s alternating opening pattern, the [tracker](sdr/dsp_ref.py) updates a running estimate one sample at a time. It stores 16 times the estimated phase change so it can subtract directly from a 16-sample sum. This is a running average with more weight on recent samples. It freezes when the opening pattern ends.
+
+At cycle 158 the estimate was −743. The next phase change was −70. The tracker limits that to −64, scales it by 16 and moves one sixteenth of the way toward it, rounding down. Check the last update in Python.
+
+```python
+estimate = -743
+estimate += (16 * (-64) - estimate) // 16
+print(estimate, -36 - estimate)
+```
+
+Expect `-761 725`. In the Studio, choose **First Divergence** after your prediction to see these values.
+
+</details>
+
+After [building the radio bundle](#rebuild-the-full-studio) with `python3 run_m2.py`, run `python3 -m sdr.compare_center`. This [Python replay](sdr/compare_center.py) gives all four receivers identical 10-bit inputs and fixed sample timing. It turns off glitch removal. The Studio’s full LogicNet receiver has extra timing recovery and filtering.
+
+| Decision | Mute example | Exact two-tone packets out of 55 | Exact packets across five signal formats out of 275 |
+| --- | --- | ---: | ---: |
+| Fixed cutoff | Miss | 12 | 37 |
+| Cutoff after centering | Hit | 12 | 37 |
+| Boosted trees | Hit | 18 | 75 |
+| LogicNet | Hit | 17 | 79 |
+
+Centering is enough for the Mute example, which has a larger frequency shift than the sweep. Both simple rules decoded the same 12 two-tone test packets. All four missed 33. Every test packet contains a transmission, so these numbers tell us nothing about false triggers in a quiet room.
+
+**The next test** is a speaker-to-microphone trial in a new room with the same receivers, plus a recording of ordinary background noise. Count wrong buttons, missed presses and unwanted actions. Keep the smallest circuit that meets the requirements.
 
 ## Build your first circuit
 
-From a terminal, use Python 3.12 or later, [Icarus Verilog](https://formulae.brew.sh/formula/icarus-verilog) for simulation and [Yosys](https://formulae.brew.sh/formula/yosys) for mapping the circuit to gates. On macOS, Homebrew provides both tools. The Python code uses the standard library.
+From a terminal, use Python 3.12 or later, [Icarus Verilog](https://formulae.brew.sh/formula/icarus-verilog) for simulation and [Yosys](https://formulae.brew.sh/formula/yosys) for mapping the circuit to gates. On macOS, Homebrew provides both tools. In the clone from the previous step, run the following commands.
 
 ```sh
 brew install icarus-verilog yosys
-git clone https://github.com/itsHabib/silicon.git
-cd silicon
 python3 -m silicon_foundry demo --out-dir build/demo
 ```
 
@@ -52,7 +118,7 @@ The command fits both designs on the training sessions. It builds two chips with
 | `level_rule` · nearest training average | 0 | 70 | 375.9 ps |
 | `learned` · compiled lookup tables | 0 | 196 | 579.7 ps |
 
-Open `build/compare/level_rule.sv`. The simple circuit needs only two comparisons. Readings up to 124 mean idle, 125–248 mean pulses and anything higher means steady. Before running this, predict what happens between 248 and 249. This tiny test feeds the signal-strength pin of the generated rule. The rule ignores the other pins.
+Open `build/compare/level_rule.sv`. The simple circuit needs only two comparisons. The training averages in `comparison.json` are 34.175 for idle, 215.75 for pulses and 281.7 for steady. Their midpoints are 124.9625 and 248.725. Readings up to 124 mean idle, 125–248 mean pulses and anything higher means steady. Before running this, predict what happens between 248 and 249. This tiny test feeds the signal-strength pin of the generated rule. The rule ignores the other pins.
 
 ```sh
 cat > build/compare/probe.sv <<'SV'
@@ -107,7 +173,7 @@ The `--verify-vvp` option asks Icarus to simulate the generated circuit. The `ta
 | Infrared classifier | 834 | 1,422.6 ps | Classifies pulse features inside a separate capture and replay system |
 | Tiny Tapeout example | 2,510 | 2,431.8 ps | Loads readings a byte at a time and checks a packet |
 
-The lookup design fits the opening budget. Both radio designs avoid multipliers. The tree still needs a chain of adders. Its longest path takes about **5.18×** as long in the model. Each addition can depend on a carry from a previous bit. The maximum clock estimate (Fmax) also allows time for inputs to stabilize before the next clock edge. A picosecond (ps) is one trillionth of a second. None of these figures measures a physical board.
+If you have a budget of 2,000 transistors for the radio decision alone, only the lookup design fits. Both radio designs avoid multipliers. The tree still needs a chain of adders. Its longest path takes about **5.18×** as long in the model. Each addition can depend on a carry from a previous bit. The maximum clock estimate (Fmax) also allows time for inputs to stabilize before the next clock edge. A picosecond (ps) is one trillionth of a second. None of these figures measures a physical board.
 
 ![Inside a logic gate, input voltages control transistor channels](docs/images/mosfet-130nm-cutaway.png)
 
@@ -118,7 +184,7 @@ The lookup design fits the opening budget. Both radio designs avoid multipliers.
 
 ![Simulated infrared receiver input and replay envelope](docs/images/ir-38khz-hardware-cloner.png)
 
-The radio trace shows two perpendicular components of a signal (I and Q). Rotation reveals the change in phase. The infrared example stores up to 68 light pulses and their following gaps at 16 µs per sample. This on/off pattern is the envelope. A transmitter also needs to flash the light rapidly within each pulse, near 38 kHz. The simulated tick toggle is 31.25 kHz. The example does not establish compatibility with a particular device.
+The radio trace shows two perpendicular components of a signal (I and Q). Rotation reveals the change in phase. The infrared example stores up to 68 light pulses and their following gaps at 16 µs per sample. This on/off pattern is the envelope. A transmitter also needs to flash the light rapidly within each pulse, near 38 kHz. The FPGA’s internal 31.25 kHz toggle is useful for simulation. A board needs its own 38 kHz source, switched by the envelope. The [one-button bench](docs/IR-BENCH.md) uses the Nano’s Timer2 to produce the flashes. Compatibility still depends on the device.
 
 </details>
 

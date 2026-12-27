@@ -358,7 +358,7 @@ function loadScenarioPayload(payload, opts) {
   $('cycleScrub').value = String(S.cycle);
   $('activeScenarioBadge').textContent = `Scenario: ${payload.name} (${n} clocks · ${payload.adc_width}-bit ADC)`;
 
-  document.querySelectorAll('.sc-pill').forEach((btn) => {
+  document.querySelectorAll('#scenarioGroups .sc-pill').forEach((btn) => {
     const active = btn.dataset.scenario === payload.name;
     btn.classList.toggle('on', active);
     btn.setAttribute('aria-pressed', active ? 'true' : 'false');
@@ -428,8 +428,24 @@ function appendMuteLookup(parent, trace, cycle) {
   for (const h of model.hidden_neurons) wires['h' + h.neuron_id] = lookup(h).value;
   const details = document.createElement('details');
   const summary = document.createElement('summary');
-  summary.textContent = 'How did six inputs choose that bit?';
+  summary.textContent = 'How did the lookup tables and trees each choose that bit?';
   details.appendChild(summary);
+  const history = document.createElement('p');
+  const start = cycle - 15;
+  const last = start - 1;
+  const readings = trace.dphi1.slice(last - 3, last + 1);
+  const centers = trace.cfo_q4.slice(last - 3, last + 1);
+  const limited = Math.max(-64, Math.min(63, trace.dphi1[last]));
+  const old = trace.cfo_q4[last - 1];
+  const change = Math.floor((16 * limited - old) / 16);
+  history.textContent = `At cycles ${last - 3}–${last}, the readings were ${readings.join(', ')}. ` +
+    `The running estimate, scaled for 16 samples, moved through ${centers.join(', ')}. ` +
+    `For the last update, clip ${trace.dphi1[last]} to ${limited}. Move one sixteenth of the way from ${old} ` +
+    `toward 16 × (${limited}), rounding the change down to ${change}. That gives ${old + change}. ` +
+    'This average favors recent tones, so it can differ from the injected shift of 16 × (−34) = −544. ' +
+    `The tracker holds its estimate while the next 16 readings ` +
+    `(cycles ${start}–${cycle}) sum to ${trace.raw_dphi_sum16[cycle]}.`;
+  details.appendChild(history);
   const result = lookup(output);
   const sensor = model.sensors.find(s => s.sensor_id === 8);
   const explanation = document.createElement('p');
@@ -445,6 +461,29 @@ function appendMuteLookup(parent, trace, cycle) {
   }
   if (result.value !== trace.bit_b1[cycle]) {
     explanation.textContent = 'The table result disagrees with the recorded bit.';
+  }
+  const treeTrace = S.scenario.traces.gbdt_ensemble;
+  if (treeTrace && S.gbdtModel) {
+    const scores = document.createElement('p');
+    const terms = [];
+    let total = S.gbdtModel.head_biases.bit_fsk2;
+    for (const tree of S.gbdtModel.trees) {
+      const leaves = tree.leaves.bit_fsk2;
+      if (!leaves) continue;
+      let row = 0;
+      for (const split of tree.splits) {
+        if (treeTrace[split.feature][cycle] <= split.threshold) row |= 1 << split.level;
+      }
+      const score = leaves[row];
+      terms.push(`tree ${tree.tree_id} (row ${row}) gives ${score}`);
+      total = ((total + score + 1024) & 2047) - 1024; // Signed 11-bit adder.
+    }
+    const bit = Number(total > 0);
+    scores.textContent = bit === treeTrace.bit_b1[cycle]
+      ? `For this bit, ${terms.length} trees contribute. Starting from ${S.gbdtModel.head_biases.bit_fsk2}, ` +
+        `${terms.join(', ')}. The total is ${total}. A positive score selects 1, so the trees give bit ${bit}.`
+      : 'The sum of tree scores disagrees with the recorded bit.';
+    details.appendChild(scores);
   }
   parent.appendChild(details);
 }
@@ -511,9 +550,9 @@ function renderChallengeSection() {
     `Which receivers will recover ${sc.button_name} and pass the 32-bit packet’s checksum test?`;
   $('predictionClue').hidden = sc.name !== DEFAULT_SCENARIO;
   $('predictionClue').textContent = sc.name === DEFAULT_SCENARIO
-    ? 'One tone means 0 and the other means 1. Their normal readings are −32 and +32. ' +
-      'Subtract 34 from each. The fixed rule calls anything at or below zero a 0. ' +
-      'Both learned designs also see how far each reading is from an estimated center.'
+    ? 'In 2-FSK, two tones carry 0 and 1. The receiver adds 16 readings to decide one bit. ' +
+      'Shift each tone’s usual reading (−32 and +32) down by 34. The fixed rule calls any sum at or below zero a 0. ' +
+      'The learned circuits can also compare the sum with an estimated center. Which rule is at risk?'
     : '';
 
   const predictBox = $('predictBox');
@@ -587,11 +626,13 @@ function renderChallengeSection() {
   if (sc.name === DEFAULT_SCENARIO && d >= 0) {
     const fixed = sc.traces.classical_slicer;
     const lut = sc.traces.lut_logicnet_fsm;
+    const signed = n => String(n).replace('-', '−');
     mechP.textContent =
-      `At cycle ${d}, the two tones have shifted to −66 and −2. The last 16 readings sum to ${fixed.raw_dphi_sum16[d]}. ` +
-      `The fixed rule turns that sum into bit ${fixed.bit_b1[d]}. The tracker estimated a center from earlier samples ` +
-      `and held it steady for the packet. Subtracting its 16-sample estimate (${lut.cfo_q4[d]}) gives ` +
-      `${lut.f4_dphi_rel[d]}. LogicNet reads bit ${lut.bit_b1[d]}. Choose First Divergence to inspect those wires.`;
+      `At cycle ${d}, the two tones have shifted to −66 and −2. The raw sum (red, raw_dphi_sum16) is ${signed(fixed.raw_dphi_sum16[d])}, ` +
+      `so the fixed rule reads bit ${fixed.bit_b1[d]}. Subtract the estimated center (amber, cfo_q4) to get the corrected reading (green, f4_dphi_rel). ` +
+      `${signed(fixed.raw_dphi_sum16[d])} − (${signed(lut.cfo_q4[d])}) = ${signed(lut.f4_dphi_rel[d])}. ` +
+      `LogicNet reads bit ${lut.bit_b1[d]}. A zero cutoff on the corrected reading gives the same bit. ` +
+      'That simple rule also recovers Mute in a separate Python replay. Choose First Divergence to inspect the wires.';
   } else {
     mechP.textContent = sc.description.replace('9.6 kHz ultrasonic', '9.6 kHz audio') +
       (d >= 0 ? ` (${sc.first_diff_reason}.)` : ' (No divergence reported.)');
@@ -1981,7 +2022,7 @@ function renderStaticWorkshopProofs() {
   const p2 = document.createElement('p');
   p2.style.marginTop = '6px';
   const b2 = document.createElement('strong');
-  b2.textContent = 'ADC Quantization Information Ceiling:';
+  b2.textContent = 'What can the receiver still distinguish with fewer bits per sample?';
   p2.appendChild(b2);
   box.appendChild(p2);
 
@@ -2742,7 +2783,7 @@ function wireControls() {
   document.addEventListener('keydown', (ev) => {
     if (ev.metaKey || ev.ctrlKey || ev.altKey || !sampleCount()) return;
     const tag = (ev.target && ev.target.tagName) || '';
-    if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
+    if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA' || $('dieDialog').open) return;
     if (tag === 'BUTTON' && ev.key === ' ') return;
 
     if (ev.key === ' ') {
@@ -2823,8 +2864,11 @@ const M3 = {
   tPs: 2070.4,
   maxPs: 2070.4,
   wavePlaying: false,
+  wavePaused: false,
   waveRaf: 0,
   raceMode: false,
+  phone: false,
+  raceColumns: false,
   dieRequest: 0,
   lastWaveState: null,
   lastRaceLeftWave: null,
@@ -2928,7 +2972,7 @@ async function selectIrScenario(scenId) {
   if (!M3.irScenariosCache[scenId]) {
     M3.irScenariosCache[scenId] = await fetchVerifiedM3Json(entry.path);
   }
-  applyIrPayload(M3.irScenariosCache[scenId], true);
+  if (M3.irScenarioId === scenId) applyIrPayload(M3.irScenariosCache[scenId], true);
 }
 
 function applyIrPayload(sc, syncSliders = false) {
@@ -3088,41 +3132,43 @@ function drawIrScope() {
   ctx.stroke();
   ctx.restore();
 
-  // CH1 (Top): 3-tap filtered incoming 38 kHz envelope (1 - maj_rx_n) + raw glitch overlay
+  // Keep every digital transition. Skipping samples can erase a one-tick spike on phones.
   const stackedHeader = w < 520;
-  const ch1Hi = stackedHeader ? 54 : 36;
+  const rawHi = stackedHeader ? 55 : 38;
   const ch1Lo = midY - 16;
-  ctx.strokeStyle = '#94A3B8';
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  const stride = Math.max(1, Math.floor(n / (plotW * 2)));
-  for (let i = 0; i < n; i += stride) {
-    const envRaw = 1 - tr.ir_rx_n[i];
-    const x = xOf(i);
-    const y = envRaw ? ch1Hi : ch1Lo;
-    if (i === 0) ctx.moveTo(x, y);
-    else ctx.lineTo(x, y);
-  }
-  ctx.stroke();
-
-  ctx.strokeStyle = '#1D4ED8';
-  ctx.lineWidth = 1.65;
-  ctx.beginPath();
-  let prevY1 = null;
-  for (let i = 0; i < n; i++) {
-    const env = 1 - tr.maj_rx_n[i];
-    const x = xOf(i);
-    const y = env ? ch1Hi : ch1Lo;
-    if (i === 0) {
-      ctx.moveTo(x, y);
-    } else if (y !== prevY1) {
-      ctx.lineTo(x, prevY1);
-      ctx.lineTo(x, y);
+  const span = (ch1Lo - rawHi - 13) / 2;
+  function digitalTrack(values, top, color) {
+    const y = value => value ? top + span : top; // Active low sensor.
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(padL, y(values[0]));
+    for (let i = 1; i < n; i++) {
+      if (values[i] === values[i - 1]) continue;
+      ctx.lineTo(xOf(i), y(values[i - 1]));
+      ctx.lineTo(xOf(i), y(values[i]));
     }
-    prevY1 = y;
+    ctx.lineTo(xOf(n - 1), y(values[n - 1]));
+    ctx.stroke();
   }
-  ctx.lineTo(xOf(n - 1), prevY1);
-  ctx.stroke();
+  digitalTrack(tr.ir_rx_n, rawHi, '#64748B');
+  digitalTrack(tr.maj_rx_n, rawHi + span + 13, '#1D4ED8');
+  const raw = tr.ir_rx_n;
+  const clean = tr.maj_rx_n;
+  const spike = raw.findIndex((v, i) => i > 1 && i + 3 < capSplit && v === 0 &&
+    raw[i - 2] && raw[i - 1] && raw[i + 1] && raw[i + 2] &&
+    clean[i] && clean[i + 1] && clean[i + 2] && clean[i + 3]);
+  if (spike >= 0) {
+    ctx.strokeStyle = '#C2410C';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(xOf(spike), rawHi, 5, 0, 2 * Math.PI);
+    ctx.stroke();
+  }
+  const label = 'Top to bottom · Gray sensor, blue three-sample filter, green replay.';
+  const note = spike < 0 ? label : label +
+    ` At tick ${spike} the sensor sees one 16 µs flash (circled). The filter needs two of three samples, so the blue line stays low.`;
+  if ($('irScopeSub').textContent !== note) $('irScopeSub').textContent = note;
 
   // Pair strobe ticks on CH1
   ctx.strokeStyle = 'rgba(21, 128, 61, 0.55)';
@@ -3173,11 +3219,11 @@ function drawIrScope() {
   ctx.stroke();
 
   if (stackedHeader) {
-    drawOpaqueChip(ctx, padL + 2, 6, 'CH1 · Filtered IR input', '#1D4ED8');
+    drawOpaqueChip(ctx, padL + 2, 6, 'CH1 · Sensor and filter', '#1D4ED8');
     drawOpaqueChip(ctx, padL + 2, 27, 'clone_fire → envelope replay', '#B45309');
     drawOpaqueChip(ctx, padL + 2, midY + 6, `CH2 · 68-Slot Cloner TX (${(n * 0.016).toFixed(1)} ms)`, '#15803D');
   } else {
-    drawOpaqueChip(ctx, padL + 4, 8, 'CH1 · Sensor Capture (1 - maj_rx_n)', '#1D4ED8');
+    drawOpaqueChip(ctx, padL + 4, 8, 'CH1 · Sensor and filter', '#1D4ED8');
     drawOpaqueChip(ctx, Math.min(w - 242, Math.max(padL + 238, xSplit + 6)), 8, 'clone_fire → envelope replay', '#B45309');
     drawOpaqueChip(ctx, padL + 4, midY + 7, `CH2 · 68-Slot Hardware Cloner TX (${(n * 0.016).toFixed(1)} ms window)`, '#15803D');
   }
@@ -3292,23 +3338,141 @@ async function blastViaUsb() {
 }
 
 /* ---------- Section 01: Interactive 3D 130 nm CMOS Silicon Die & GDSII Studio ---------- */
+const dieLabels = {
+  logicnet_core: 'LogicNet',
+  ir_pulse_ai_core: 'IR classifier',
+  tt_um_silicon_ai: 'Tiny Tapeout',
+  gbdt_core: 'Tree ensemble',
+};
+
+function setupStudioLayout() {
+  if (typeof window.matchMedia !== 'function') return;
+  const compact = window.matchMedia('(max-width: 700px), (max-width: 960px) and (max-height: 540px)');
+  const dialog = $('dieDialog');
+  const expand = $('expandDie');
+  const instrument = $('dieInstrument');
+  const menu = $('studioMenu');
+
+  function setMenu(open) {
+    $('studioNav').hidden = M3.phone && !open;
+    menu.setAttribute('aria-expanded', String(open));
+  }
+  menu.addEventListener('click', () => setMenu($('studioNav').hidden));
+  $('studioNav').addEventListener('click', () => setMenu(false));
+  document.addEventListener('keydown', ev => {
+    if (ev.key === 'Escape' && M3.phone && !$('studioNav').hidden) {
+      setMenu(false);
+      menu.focus();
+    }
+  });
+
+  function setExpanded(open) {
+    if (open) {
+      dialog.appendChild(instrument);
+      dialog.showModal();
+    } else {
+      if (dialog.open) dialog.close();
+      $('dieCard').prepend(instrument);
+    }
+    document.documentElement.classList.toggle('viewing-chip', open);
+    expand.textContent = open ? 'Close' : 'Expand';
+    expand.setAttribute('aria-label', open ? 'Close the expanded view' : 'Expand the chip viewer');
+    expand.focus({ preventScroll: true });
+    drawSilicon3D();
+  }
+  expand.addEventListener('click', () => setExpanded(!dialog.open));
+  dialog.addEventListener('cancel', ev => {
+    ev.preventDefault();
+    setExpanded(false);
+  });
+  for (const link of [$('inspectGate'), $('racePrediction')]) {
+    link.addEventListener('click', () => {
+      if (dialog.open) setExpanded(false);
+    });
+  }
+
+  // Move the original controls, keeping their IDs, values and listeners across rotation.
+  function arrange() {
+    if (dialog.open) setExpanded(false);
+    M3.phone = compact.matches;
+    document.body.classList.toggle('phone', M3.phone);
+    document.querySelectorAll('[data-phone]').forEach(el => { el.hidden = !M3.phone; });
+    document.querySelectorAll('[data-wide]').forEach(el => { el.hidden = M3.phone; });
+    setMenu(false);
+    if (M3.phone) {
+      $('dieTransport').append($('dieActions'), $('dieTiming'), $('dieCamera'));
+    } else {
+      $('dieHeader').appendChild($('dieActions'));
+      $('dieTabs').after($('dieTiming'));
+      $('dieTabs').appendChild($('dieCamera'));
+    }
+    drawSilicon3D();
+  }
+  arrange();
+  compact.addEventListener('change', arrange);
+  for (const [id, chip] of [['finishLogic', 'logicnet_core'], ['finishTree', 'gbdt_core']]) {
+    $(id).addEventListener('click', () => {
+      if (!M3.raceMode) return;
+      stopPsWaveAnimation();
+      syncPsSliderBounds(M3.maxPs, getSilicon3DEngine().getMaxCritPs(M3.diesCache[chip].gate_dag));
+      updateConeProbeReadout();
+      drawSilicon3D();
+    });
+  }
+}
+
+function renderPhoneReadouts(eng, seal, waves) {
+  const die = M3.activeDie;
+  const racing = M3.raceMode;
+  $('dieInstrument').classList.toggle('racing', racing);
+  $('raceTimes').hidden = !racing;
+  M3.raceColumns = racing && $('raceTimes').offsetWidth > $('cvSilicon3D').clientWidth / 2;
+  const write = (el, value) => {
+    if (el.textContent !== value) el.textContent = value;
+  };
+  const chips = racing ? [die, M3.diesCache.gbdt_core] : [die];
+  const fmt = ps => ps.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  write($('figureTitle'), racing ? 'LogicNet vs. trees' : dieLabels[die.die_id]);
+  write($('figureMetrics'), racing ? 'Tap a delay in picoseconds (ps).'
+    : `${die.stats.transistor_count.toLocaleString('en-US')} transistors · ${fmt(M3.maxPs)} picoseconds`);
+  const showNext = racing && $('dieDialog').open;
+  $('gestureHint').hidden = showNext;
+  const next = $('racePrediction');
+  next.hidden = !showNext;
+  if (showNext) {
+    const mute = S.scenario && S.scenario.name === DEFAULT_SCENARIO;
+    write(next, seal ? (mute ? 'Predict who hears Mute →' : 'Predict a decode →') : 'See the result →');
+    next.setAttribute('href', seal ? '#predictBox' : '#revealZone');
+  }
+  const gate = M3.selectedCellId === null ? null : M3.diesCache[M3.mosfetDieId].instances[M3.selectedCellId];
+  write($('inspectGate'), gate && showNext ? `Inspect #${gate.id} →` : 'Inspect gate →');
+  write($('gestureHint'), gate ? `${gate.cell} · Gate #${gate.id}`
+    : M3.cam.isoMode ? 'Drag to rotate · Tap a gate' : 'Drag to pan · Pinch to zoom');
+  if (racing) {
+    waves.forEach((wave, i) => {
+      const btn = $(i ? 'finishTree' : 'finishLogic');
+      const pct = wave.latched ? 100 : Math.min(99, Math.round(100 * M3.tPs / wave.maxCritPs));
+      write(btn.querySelector('.finish-time'), `${fmt(wave.maxCritPs)} ps`);
+      write(btn.querySelector('.finish-state'), wave.latched ? 'Settled' : `${pct}% elapsed`);
+      btn.querySelector('.finish-bar').style.width = `${pct}%`;
+      btn.classList.toggle('settled', wave.latched);
+    });
+  }
+  write($('chipOutputs'), seal ? 'Predict a decode to reveal the output bits.'
+    : chips.map((d, i) => `${dieLabels[d.die_id]} · ${eng.formatDieLiveOutputBadge(d.die_id, waves[i], false)}`).join('\n'));
+}
+
 function buildDieSelectorTabs() {
   const tabs = $('dieSelectorTabs');
   if (!tabs || !M3.summary || !M3.summary.asic) return;
   tabs.textContent = '';
-  const shortLabels = {
-    logicnet_core: 'LogicNet',
-    ir_pulse_ai_core: 'IR classifier',
-    tt_um_silicon_ai: 'Tiny Tapeout',
-    gbdt_core: 'Tree ensemble',
-  };
   (M3.summary.asic.dies || []).forEach((d) => {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.setAttribute('aria-pressed', String(d.die_id === M3.activeDieId));
     btn.className = 'seg-btn' + (d.die_id === M3.activeDieId ? ' on' : '');
     btn.dataset.die = d.die_id;
-    btn.textContent = shortLabels[d.die_id] || d.die_id;
+    btn.textContent = dieLabels[d.die_id] || d.die_id;
     btn.addEventListener('click', () => {
       selectSiliconDie(d.die_id).catch((err) => showError(`CMOS die load failed: ${err.message}`));
     });
@@ -3327,7 +3491,8 @@ async function ensureDieLoaded(dieId) {
   return M3.diesCache[dieId];
 }
 
-function stopPsWaveAnimation() {
+function stopPsWaveAnimation(paused = false) {
+  M3.wavePaused = paused;
   M3.wavePlaying = false;
   if (M3.waveRaf) {
     cancelAnimationFrame(M3.waveRaf);
@@ -3335,7 +3500,7 @@ function stopPsWaveAnimation() {
   }
   const btn = $('btnPlayPsWave');
   if (btn) {
-    btn.textContent = '▶ Propagate Wave';
+    btn.textContent = paused ? '▶ Resume Wave' : '▶ Propagate Wave';
   }
 }
 
@@ -3355,7 +3520,7 @@ function syncPsSliderBounds(maxPs, nextPs) {
 
 function togglePsWaveAnimation() {
   if (M3.wavePlaying) {
-    stopPsWaveAnimation();
+    stopPsWaveAnimation(true);
     return;
   }
   if (!M3.activeDie) return;
@@ -3365,7 +3530,9 @@ function togglePsWaveAnimation() {
     btn.textContent = '❚❚ Pause Wave';
   }
   const durationMs = M3.raceMode ? 2900 : 2500;
-  const startWall = Date.now();
+  const startPs = M3.wavePaused && M3.tPs < M3.maxPs ? M3.tPs : 0;
+  M3.wavePaused = false;
+  const startWall = Date.now() - durationMs * startPs / M3.maxPs;
   let inTick = false;
 
   const stepWave = () => {
@@ -3374,6 +3541,7 @@ function togglePsWaveAnimation() {
     const elapsed = Date.now() - startWall;
     const frac = Math.max(0, Math.min(1, elapsed / durationMs));
     syncPsSliderBounds(M3.maxPs, frac * M3.maxPs);
+    if (M3.raceMode) updateConeProbeReadout();
     drawSilicon3D();
     inTick = false;
     if (frac >= 1) {
@@ -3385,7 +3553,8 @@ function togglePsWaveAnimation() {
     }
   };
 
-  syncPsSliderBounds(M3.maxPs, 0);
+  syncPsSliderBounds(M3.maxPs, startPs);
+  if (M3.raceMode) updateConeProbeReadout();
   drawSilicon3D();
   M3.waveRaf = requestAnimationFrame(stepWave);
 }
@@ -3415,6 +3584,8 @@ async function toggleDieRaceMode() {
   stopPsWaveAnimation();
 
   M3.raceMode = true;
+  M3.cam.panX = M3.cam.panY = 0;
+  M3.cam.zoom = 1.08;
   M3.activeDieId = 'logicnet_core';
   M3.activeDie = lnDie;
   M3.activeCone = '__all__';
@@ -3532,7 +3703,7 @@ function renderDieSidebarAndCones(entry, die) {
     ['Sequential Flip-Flops', `${st.dff_count} DFF_P`],
     ['Transistors', `${st.transistor_count.toLocaleString()} (${st.pmos_count.toLocaleString()}P + ${st.nmos_count.toLocaleString()}N)`],
     ['Active Silicon Area', `${st.active_cell_area_um2.toFixed(2)} µm² (${st.row_utilization_pct}% row util)`],
-    ['STA Critical Path', `${st.critical_path_ps.toFixed(1)} ps (${die.critical_path.logic_depth} gate levels)`],
+    ['Slowest path · static timing analysis (STA)', `${st.critical_path_ps.toFixed(1)} ps (${die.critical_path.logic_depth} gate levels)`],
     ['Estimated clock / energy', `${st.fmax_mhz.toFixed(2)} MHz · ${st.estimated_energy_pj.toFixed(2)} pJ`],
     ['Manhattan Routing', `${st.total_wirelength_um.toFixed(1)} µm · ${st.total_via_count.toLocaleString()} vias`],
     ['Binary .GDS Size', `${entry.gds_byte_size.toLocaleString()} bytes (IEEE REAL8)`],
@@ -3559,7 +3730,7 @@ function renderDieSidebarAndCones(entry, die) {
   const lnFmax = (lnSummary.fmax_mhz || 474.3).toFixed(1);
   const gbFmax = (gbSummary.fmax_mhz || 92.85).toFixed(1);
   $('dieComparisonCallout').textContent =
-    `LogicNet looks up answers in tables. The tree ensemble adds scores. The race compares just these decision circuits. Both receivers also need a radio front end and a packet decoder. In this model the trees use ${cmp.transistor_reduction_x}× as many transistors (${gbFets} vs ${lnFets}), ${cmp.active_area_reduction_x}× the area (${gbArea} vs ${lnArea} µm²) and ${cmp.energy_reduction_x}× the energy. LogicNet’s estimated clock is ${cmp.fmax_speedup_x}× as fast (${lnFmax} vs ${gbFmax} MHz).`;
+    `LogicNet looks up answers in tables. The tree ensemble adds scores. The race times only these decision circuits. A picosecond (ps) is a trillionth of a second. Both receivers also need a radio front end and a packet decoder. In this model the trees use ${cmp.transistor_reduction_x}× as many transistors (${gbFets} vs ${lnFets}), ${cmp.active_area_reduction_x}× the area (${gbArea} vs ${lnArea} µm²) and ${cmp.energy_reduction_x}× the energy. The clock estimate adds setup time to each path, so its ratio differs from the delay ratio. LogicNet’s estimated clock is ${cmp.fmax_speedup_x}× as fast (${lnFmax} vs ${gbFmax} MHz).`;
 
   // Update download links
   $('dlDieGds').href = '/data_m3/' + entry.paths.gds;
@@ -3742,10 +3913,10 @@ function updateConeProbeReadout() {
     const lnTime = M3.diesCache.logicnet_core.stats.critical_path_ps;
     const gbTime = M3.diesCache.gbdt_core.stats.critical_path_ps;
     probe.textContent =
-      `⚔ Dual-Die Synchronized Picosecond Race @ t = ${M3.tPs.toFixed(1)} ps:\n` +
-      `• Left: K=6 LUT-LogicNet (1,448 MOSFETs, 16 gate stages) finishes @ ${lnTime.toFixed(1)} ps.\n` +
-      `• Right: 12-Tree Oblivious GBDT (14,740 MOSFETs, 41 gate levels) finishes @ ${gbTime.toFixed(1)} ps (${(gbTime / lnTime).toFixed(2)}× delay).\n` +
-      `Click any gate on either 3D wafer to zoom into its live 130 nm MOSFET cutaway below!`;
+      `Both chips at ${M3.tPs.toFixed(1)} ps\n` +
+      `• K=6 LUT-LogicNet (1,448 MOSFETs, 16 gate stages) finishes @ ${lnTime.toFixed(1)} ps.\n` +
+      `• 12-Tree Oblivious GBDT (14,740 MOSFETs, 41 gate levels) finishes @ ${gbTime.toFixed(1)} ps (${(gbTime / lnTime).toFixed(2)}× delay).\n` +
+      `Select a gate on either chip to inspect its transistors below.`;
     return;
   }
   if (M3.activeCone === '__crit__') {
@@ -3803,7 +3974,7 @@ function renderMosfetMicroscopeSection() {
 
   const titleEl = $('mosfetCardTitle');
   if (titleEl) {
-    titleEl.textContent =
+    titleEl.textContent = M3.phone ? `Inside ${cellState.cellType} · Gate #${cellState.id}` :
       `3D 130 nm MOSFET Cutaway · Cell #${cellState.id} (${cellState.cellType} · ${cellState.isCrit ? '★ STA Critical Path' : cellState.group})`;
   }
 
@@ -3826,16 +3997,12 @@ function renderMosfetMicroscopeSection() {
         btn.type = 'button';
         btn.dataset.mosfetPin = pin.name;
         btn.addEventListener('click', () => {
-          const cur = Object.prototype.hasOwnProperty.call(M3.mosfetPinOverrides, pin.name)
-            ? M3.mosfetPinOverrides[pin.name]
-            : pin.voltage;
+          // Wave time can change without rebuilding the buttons.
+          const cur = Number(btn.dataset.voltage);
           const nextV = cur === 1 ? 0 : 1;
-          if (cellState.cellType === 'DFF_P' && pin.name === 'CLK' && cur === 0 && nextV === 1) {
-            const dPin = cellState.inputPins.find((p) => p.name === 'D');
-            const dVal = dPin
-              ? (Object.prototype.hasOwnProperty.call(M3.mosfetPinOverrides, 'D') ? M3.mosfetPinOverrides.D : dPin.voltage)
-              : 0;
-            M3.mosfetDffQOverride = dVal & 1;
+          if (cellState.cellType === 'DFF_P' && pin.name === 'CLK' && cur === 0) {
+            const dPin = Array.from(pinWrap.children).find(ch => ch.dataset.mosfetPin === 'D');
+            M3.mosfetDffQOverride = dPin ? Number(dPin.dataset.voltage) & 1 : 0;
           }
           M3.mosfetPinOverrides[pin.name] = nextV;
           renderMosfetMicroscopeSection();
@@ -3864,6 +4031,8 @@ function renderMosfetMicroscopeSection() {
       const pInfo = cellState.inputPins.find((p) => p.name === pName);
       if (!pInfo) continue;
       const vHi = pInfo.voltage === 1;
+      ch.dataset.voltage = String(pInfo.voltage);
+      ch.setAttribute('aria-pressed', String(vHi));
       ch.className = `pin-toggle-btn ${vHi ? 'pin-hi' : 'pin-lo'}`;
       ch.textContent = `${pInfo.name}: ${pInfo.voltage} (${vHi ? '1.8V' : '0.0V'})${pInfo.overridden ? ' *' : ''}`;
     }
@@ -3896,6 +4065,8 @@ function drawSilicon3D() {
   const canvas = $('cvSilicon3D');
   const die = M3.activeDie;
   if (!canvas || !die) return;
+  $('btnDieIso').setAttribute('aria-pressed', String(M3.cam.isoMode));
+  $('btnDieTop').setAttribute('aria-pressed', String(!M3.cam.isoMode));
 
   const eng = getSilicon3DEngine();
   if (eng && typeof eng.drawWafer3D === 'function') {
@@ -3910,7 +4081,11 @@ function drawSilicon3D() {
       M3.lastRaceLeftWave = leftWave;
       M3.lastRaceRightWave = rightWave;
 
+      if (M3.phone) renderPhoneReadouts(eng, sealRf, [leftWave, rightWave]);
       const res = eng.drawWafer3D(canvas, {
+        phone: M3.phone,
+        raceLabelWidth: M3.phone ? $('raceTimes').offsetWidth : 0,
+        raceLabelHeight: M3.phone && M3.raceColumns ? $('raceTimes').offsetHeight : 0,
         raceMode: true,
         leftDie: lnDie,
         rightDie: gbDie,
@@ -3939,7 +4114,9 @@ function drawSilicon3D() {
       : null;
     M3.lastWaveState = waveState;
 
+    if (M3.phone) renderPhoneReadouts(eng, sealRf, [waveState]);
     const res = eng.drawWafer3D(canvas, {
+      phone: M3.phone,
       raceMode: false,
       die,
       waveState,
@@ -4272,6 +4449,129 @@ function drawSilicon3D() {
   drawOpaqueChip(ctx, 10, h - 28, coneTag, '#15803D');
 }
 
+function wireDieGestures(canvas) {
+  const fingers = new Map();
+  let drag;
+  const clampZoom = z => Math.max(0.65, Math.min(14, z));
+  const clampPitch = p => Math.max(0.22, Math.min(1.38, p));
+
+  function probe(hit) {
+    M3.selectedCellId = hit ? hit.id : null;
+    if (hit) {
+      M3.mosfetDieId = hit.dieId || M3.activeDieId;
+      M3.mosfetCellId = hit.id;
+      M3.mosfetPinOverrides = {};
+      M3.mosfetDffQOverride = null;
+    }
+    updateConeProbeReadout();
+    drawSilicon3D();
+  }
+  function tap(ev) {
+    const rect = canvas.getBoundingClientRect();
+    const x = ev.clientX - rect.left;
+    const y = ev.clientY - rect.top;
+    const radius = ev.pointerType === 'touch' ? 12 : 0;
+    let hit = null;
+    let closest = Infinity;
+    for (const box of M3.screenCellBoxes) {
+      if (M3.raceMode && (box.dieId === 'gbdt_core') !==
+        (M3.phone && !M3.raceColumns ? y >= rect.height / 2 : x >= rect.width / 2)) continue;
+      const gap = Math.hypot(Math.max(0, box.minX - x, x - box.maxX), Math.max(0, box.minY - y, y - box.maxY));
+      if (gap > radius) continue;
+      const dist = gap * 2 + Math.hypot(x - (box.minX + box.maxX) / 2, y - (box.minY + box.maxY) / 2);
+      if (dist < closest) {
+        closest = dist;
+        hit = box;
+      }
+    }
+    probe(hit);
+  }
+  function gesture() {
+    const [a, b = a] = fingers.values();
+    return {
+      x: (a.clientX + b.clientX) / 2,
+      y: (a.clientY + b.clientY) / 2,
+      span: Math.max(1, Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY)),
+    };
+  }
+  canvas.addEventListener('pointerdown', ev => {
+    if (fingers.size >= 2 || ev.button !== 0) return;
+    canvas.setPointerCapture(ev.pointerId);
+    fingers.set(ev.pointerId, ev);
+    drag = { ...gesture(), ...M3.cam, moved: fingers.size > 1 };
+  });
+  canvas.addEventListener('pointermove', ev => {
+    if (!fingers.has(ev.pointerId)) return;
+    fingers.set(ev.pointerId, ev);
+    const current = gesture();
+    const dx = current.x - drag.x;
+    const dy = current.y - drag.y;
+    if (!drag.moved && Math.hypot(dx, dy) < 5) return;
+    drag.moved = true;
+    if (fingers.size === 2) {
+      const rect = canvas.getBoundingClientRect();
+      const stacked = M3.raceMode && M3.phone && !M3.raceColumns;
+      const tileWidth = stacked ? rect.width - $('raceTimes').offsetWidth : rect.width / (M3.raceMode ? 2 : 1);
+      const tileHeight = stacked ? rect.height / 2 :
+        rect.height - (M3.raceMode && M3.phone ? $('raceTimes').offsetHeight : 0);
+      const x = (drag.x - rect.left) % tileWidth - tileWidth / 2;
+      const y = (drag.y - rect.top) % tileHeight - tileHeight / 2;
+      M3.cam.zoom = clampZoom(drag.zoom * current.span / drag.span);
+      const delta = M3.cam.zoom / drag.zoom - 1;
+      M3.cam.panX = drag.panX + dx - (x - drag.panX) * delta;
+      M3.cam.panY = drag.panY + dy - (y - drag.panY) * delta;
+    } else if (M3.cam.isoMode && !ev.shiftKey) {
+      M3.cam.yaw = drag.yaw + dx * 0.009;
+      M3.cam.pitch = clampPitch(drag.pitch + dy * 0.007);
+    } else {
+      M3.cam.panX = drag.panX + dx;
+      M3.cam.panY = drag.panY + dy;
+    }
+    drawSilicon3D();
+  });
+  function end(ev) {
+    if (!fingers.delete(ev.pointerId)) return;
+    if (ev.type === 'pointerup' && !drag.moved && M3.activeDie) tap(ev);
+    drag = fingers.size ? { ...gesture(), ...M3.cam, moved: true } : null;
+  }
+  for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) canvas.addEventListener(name, end);
+  canvas.addEventListener('keydown', ev => {
+    if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
+    switch (ev.key) {
+      case 'ArrowLeft': case 'ArrowRight': {
+        const dir = ev.key === 'ArrowLeft' ? -1 : 1;
+        if (M3.cam.isoMode) M3.cam.yaw += dir * 0.14;
+        else M3.cam.panX += dir * 20;
+        break;
+      }
+      case 'ArrowUp': case 'ArrowDown': {
+        const dir = ev.key === 'ArrowUp' ? -1 : 1;
+        if (M3.cam.isoMode) M3.cam.pitch = clampPitch(M3.cam.pitch + dir * 0.08);
+        else M3.cam.panY += dir * 20;
+        break;
+      }
+      case '+': case '=': M3.cam.zoom = clampZoom(M3.cam.zoom * 1.32); break;
+      case '-': M3.cam.zoom = clampZoom(M3.cam.zoom / 1.32); break;
+      case 'Home': $('btnDieReset').click(); break;
+      case 'Enter': {
+        const boxes = M3.screenCellBoxes;
+        const i = boxes.findIndex(b => b.dieId === M3.mosfetDieId && b.id === M3.selectedCellId);
+        if (boxes.length) probe(boxes[(i + 1) % boxes.length]);
+        break;
+      }
+      default: return;
+    }
+    ev.preventDefault();
+    ev.stopPropagation();
+    drawSilicon3D();
+  });
+  canvas.addEventListener('wheel', ev => {
+    ev.preventDefault();
+    M3.cam.zoom = clampZoom(M3.cam.zoom * (ev.deltaY < 0 ? 1.14 : 1 / 1.14));
+    drawSilicon3D();
+  }, { passive: false });
+}
+
 function wireM3Controls() {
   if (!$('secIrCloner') || !$('secSilicon3D')) return;
 
@@ -4437,77 +4737,7 @@ function wireM3Controls() {
     });
   });
 
-  const cv3d = $('cvSilicon3D');
-  let drag = null;
-  cv3d.addEventListener('pointerdown', (ev) => {
-    cv3d.setPointerCapture(ev.pointerId);
-    drag = {
-      x: ev.clientX,
-      y: ev.clientY,
-      yaw0: M3.cam.yaw,
-      pitch0: M3.cam.pitch,
-      panX0: M3.cam.panX,
-      panY0: M3.cam.panY,
-      moved: false,
-    };
-  });
-  cv3d.addEventListener('pointermove', (ev) => {
-    if (!drag) return;
-    const dx = ev.clientX - drag.x;
-    const dy = ev.clientY - drag.y;
-    if (Math.hypot(dx, dy) > 4) drag.moved = true;
-    if (M3.cam.isoMode && !ev.shiftKey) {
-      M3.cam.yaw = drag.yaw0 + dx * 0.009;
-      M3.cam.pitch = Math.max(0.22, Math.min(1.38, drag.pitch0 + dy * 0.007));
-    } else {
-      M3.cam.panX = drag.panX0 + dx;
-      M3.cam.panY = drag.panY0 + dy;
-    }
-    drawSilicon3D();
-  });
-  cv3d.addEventListener('pointerup', (ev) => {
-    if (!drag) return;
-    const wasClick = !drag.moved;
-    drag = null;
-    if (wasClick && M3.activeDie) {
-      const rect = cv3d.getBoundingClientRect();
-      const px = ev.clientX - rect.left;
-      const py = ev.clientY - rect.top;
-      let hitId = null;
-      let hitDieId = null;
-      let bestArea = Infinity;
-      for (let i = 0; i < M3.screenCellBoxes.length; i++) {
-        const b = M3.screenCellBoxes[i];
-        if (px >= b.minX && px <= b.maxX && py >= b.minY && py <= b.maxY) {
-          const area = (b.maxX - b.minX) * (b.maxY - b.minY);
-          if (area < bestArea) {
-            bestArea = area;
-            hitId = b.id;
-            hitDieId = b.dieId || M3.activeDieId;
-          }
-        }
-      }
-      M3.selectedCellId = hitId;
-      if (hitId !== null) {
-        M3.mosfetDieId = hitDieId;
-        M3.mosfetCellId = hitId;
-        M3.mosfetPinOverrides = {};
-        M3.mosfetDffQOverride = null;
-      }
-      updateConeProbeReadout();
-      drawSilicon3D();
-    }
-  });
-  cv3d.addEventListener(
-    'wheel',
-    (ev) => {
-      ev.preventDefault();
-      const factor = ev.deltaY < 0 ? 1.14 : 1 / 1.14;
-      M3.cam.zoom = Math.max(0.65, Math.min(15.0, M3.cam.zoom * factor));
-      drawSilicon3D();
-    },
-    { passive: false }
-  );
+  wireDieGestures($('cvSilicon3D'));
 }
 
 async function bootM3IfAvailable() {
@@ -4515,6 +4745,7 @@ async function bootM3IfAvailable() {
   const mResp = await fetch('/data_m3/manifest.json', { cache: 'no-store' });
   if (!mResp.ok) {
     document.querySelector('.lede').textContent = 'Your radio remote sends Mute. Pick a receiver below to test how it handles a small frequency shift.';
+    document.querySelector('.phone-intro').textContent = document.querySelector('.lede').textContent;
     document.querySelectorAll('[data-needs-dies]').forEach(el => { el.hidden = true; });
     return; // Graceful M2-only fallback if /data_m3 is not mounted
   }
@@ -4539,7 +4770,7 @@ function configureStandaloneBench() {
   // Keep the bundled captures, audio player and downloads available without a server.
   document.querySelectorAll('[data-local-only]').forEach(el => { el.hidden = true; });
   $('benchMode').textContent = 'Standalone · bundled simulations';
-  $('audioGuide').textContent = 'Play or download a generated signal at low volume. For custom radio simulations and microphone input, run python3 serve.py after building both bundles locally.';
+  $('audioGuide').textContent = 'Play or download a generated signal at low volume. For custom radio simulations and microphone input, run python3 run_m2.py for the radio examples, python3 run_m3.py for the infrared and chip examples, then python3 serve.py from your clone.';
   $('simForm').parentElement.style.gridTemplateColumns = 'minmax(0, 1fr)';
   $('irProntoText').readOnly = true;
   const guide = document.createElement('div');
@@ -4549,7 +4780,7 @@ function configureStandaloneBench() {
     ['p', 'Pick a preset above. The receiver pulls its output low when it sees infrared light. Compare those marks with the filtered signal.'],
     ['p', 'A one-sample spike should disappear. A stretched mark can still confuse a decoder that uses a fixed time window. Compare the two verdicts below the trace.'],
     ['p', 'The replay shows the pulse envelope in 16 µs steps. A physical transmitter also needs a separate carrier near 38 kHz.'],
-    ['p', 'To simulate a pasted capture or use a USB board, build both bundles and run python3 serve.py locally.'],
+    ['p', 'The standalone Studio cannot access USB. To record a real infrared button, use the Nano guide in the repository.'],
   ]) {
     const line = document.createElement(tag);
     line.textContent = text;
@@ -4559,6 +4790,7 @@ function configureStandaloneBench() {
 }
 
 async function boot() {
+  setupStudioLayout();
   configureStandaloneBench();
   wireControls();
   wireM3Controls();
@@ -4588,6 +4820,12 @@ async function boot() {
 
     await selectScenario(DEFAULT_SCENARIO);
     await bootM3IfAvailable();
+    // Layout changes as the verified bundles arrive, especially for the IR deep link.
+    const hash = window.location && window.location.hash;
+    if (hash && /^#(?:sec[A-Za-z0-9]+|transistors)$/.test(hash)) {
+      const target = $(hash.slice(1));
+      if (target && !target.hidden) target.scrollIntoView();
+    }
   } catch (err) {
     showError(`Silicon Lab viewer failed to initialize:\n${err.message}`);
   }

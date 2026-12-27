@@ -1,11 +1,11 @@
-"""Leak-Free SHA-256 Group-Split Dataset & Physical Showcase Scenarios (sdr/dataset.py).
+"""Group-split receiver data and simulated showcase scenarios.
 
-Guarantees zero episode/symbol leakage across `train` (60%), `val` (20%), and `holdout` (20%)
-via canonical UTF-8 SHA-256 folding:
+Assign candidate episodes to train (60%), validation (20%) and holdout (20%) by
+hashing the group ID:
     `sha256(f"silicon-lab-m2:{episode_group}".encode("utf-8")).digest()`
 
-All widths `{10, 6, 4}` of the same physical burst episode share the exact same `group_id`,
-so no burst ever leaks across splits or across bit-width comparisons.
+All ADC widths share one episode ID. Acoustic evaluation also excludes source
+recordings already used for fitting or tuning, even under different IDs.
 """
 
 from __future__ import annotations
@@ -79,17 +79,22 @@ def assign_group_split(episode_group: str) -> str:
 
 
 def verify_zero_group_leakage(records: list[dict[str, Any]]) -> dict[str, int]:
-    """Assert zero `group_id` overlap across `train`, `val`, and `holdout`; return group counts."""
+    """Check episode IDs and acoustic source recordings across splits."""
     groups_by_split: dict[str, set[str]] = {
         "train": set(),
         "val": set(),
         "holdout": set(),
     }
+    sources: dict[str, str] = {}
     for rec in records:
         sp = str(rec["split"])
         if sp not in groups_by_split:
             raise ValueError(f"Unexpected split={sp!r}")
         groups_by_split[sp].add(str(rec["group_id"]))
+        if "source_sha256" in rec:
+            source = rec["source_sha256"]
+            if sources.setdefault(source, sp) != sp:
+                raise AssertionError("Acoustic source reused across splits")
 
     tr_val = groups_by_split["train"] & groups_by_split["val"]
     tr_ho = groups_by_split["train"] & groups_by_split["holdout"]
@@ -432,6 +437,9 @@ def generate_training_dataset(
 
     # 4. Bandlimited 48 kHz (9.6 kHz carrier) Acoustic OTA Quadrature Loopback episodes
     n_ac_eps = max(6, episodes_per_mod // 4)
+    # An eight-button deck repeats under fresh episode IDs. Identify its source
+    # before applying a room response or quantizing to different ADC widths.
+    acoustic: list[tuple[str, str, list[dict[str, Any]]]] = []
     for mod_id in ACTIVE_MODS:
         for ep_idx in range(n_ac_eps):
             group_id = f"ep_acoustic_m{mod_id}_{ep_idx:04d}"
@@ -444,6 +452,7 @@ def generate_training_dataset(
                 carrier_hz=ACOUSTIC_CARRIER_HZ,
                 decimation=ACOUSTIC_DECIMATION,
             )
+            source = hashlib.sha256(write_wav_bytes(tx_pcm, sample_rate=ACOUSTIC_SAMPLE_RATE)).hexdigest()
             if ep_idx % 2 == 1:
                 rx_pcm = simulate_room_acoustic_channel(
                     tx_pcm,
@@ -455,6 +464,7 @@ def generate_training_dataset(
             else:
                 rx_pcm = tx_pcm
             wav_b = write_wav_bytes(rx_pcm, sample_rate=ACOUSTIC_SAMPLE_RATE)
+            episode: list[dict[str, Any]] = []
             for w in widths:
                 dem_w = demodulate_wav_to_iq(
                     wav_b,
@@ -462,7 +472,7 @@ def generate_training_dataset(
                     decimation=ACOUSTIC_DECIMATION,
                     adc_width=w,
                 )
-                all_records.extend(
+                episode.extend(
                     _step_and_collect_episode_records(
                         iq_int=dem_w.iq_int,
                         width=w,
@@ -479,6 +489,19 @@ def generate_training_dataset(
                         symbol_labels=ac_burst.symbol_labels,
                     )
                 )
+            acoustic.append((split, source, episode))
+
+    # Keep the fitted corpus fixed. Tuning may use only previously unseen
+    # sources. Evaluate each remaining recording once, including all widths.
+    seen: set[str] = set()
+    for partition in ("train", "val", "holdout"):
+        for split, source, episode in acoustic:
+            if split != partition or (split != "train" and source in seen):
+                continue
+            seen.add(source)
+            for rec in episode:
+                rec["source_sha256"] = source
+            all_records.extend(episode)
 
     verify_zero_group_leakage(all_records)
     return all_records

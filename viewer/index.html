@@ -1,0 +1,760 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Silicon Studio · Radio circuits in 3D</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="bench-shell">
+    <header class="inst-header" id="studioHome">
+      <div class="inst-title-block">
+        <p class="eyebrow">Silicon Lab · 130 nm CMOS</p>
+        <h1>3D Silicon Studio</h1>
+        <p class="lede">Your radio remote sends <strong>Mute</strong>. A small frequency shift can make the receiver miss it.
+          Choose <strong>Dual-Die Race</strong>, then <strong>Propagate Wave</strong> to compare delays.
+          Speed alone can’t tell you who heard Mute. Try <a href="#secChallenge">Predict a decode</a> to find out.</p>
+      </div>
+      <nav class="studio-nav" aria-label="Experiments">
+        <a href="#secSilicon3D" data-needs-dies>3D wafer</a>
+        <a href="#secChallenge">Predict a decode</a>
+        <a href="#secIrCloner" data-needs-dies>Infrared</a>
+        <a href="#secScope">Radio trace</a>
+        <a href="#secLive">Audio</a>
+        <a href="#secPareto">Benchmarks</a>
+      </nav>
+    </header>
+
+    <div class="alert-banner" id="errorBanner" hidden role="alert"></div>
+
+    <!-- Section 1: Interactive 3D 130 nm Open-CMOS Silicon Die, Transistor X-Ray & GDSII Tapeout Studio -->
+    <section class="panel" id="secSilicon3D" aria-labelledby="hSilicon3D" hidden>
+      <div class="panel-head">
+        <div>
+          <span class="sec-num">01 · Explore the chip</span>
+          <h2 id="hSilicon3D">How long does one decision take?</h2>
+        </div>
+        <div class="die-theatre-actions">
+          <button type="button" class="btn-amber" id="btnDieRaceMode" aria-pressed="false" title="Compare LogicNet with the tree ensemble">Dual-Die Race</button>
+          <button type="button" class="btn-primary" id="btnPlayPsWave">▶ Propagate Wave</button>
+        </div>
+      </div>
+
+      <div class="silicon-3d-grid">
+        <!-- Left: Interactive 3D Isometric / Orbit CMOS Wafer Canvas -->
+        <div class="scope-card die-canvas-card">
+          <div class="scope-card-head">
+            <div>
+              <h3 id="dieCanvasTitle">K=6 LUT-LogicNet SDR Core · 130 nm Open-CMOS</h3>
+              <p class="scope-sub">Drag to rotate · Select a gate to inspect its transistors below</p>
+            </div>
+            <span class="scope-readout-chip" id="chipDieSummary">1,448 MOSFETs · 474.3 MHz</span>
+          </div>
+          <div class="canvas-frame canvas-die3d">
+            <canvas id="cvSilicon3D" width="840" height="480" aria-label="Interactive 3D 130 nm CMOS silicon die layout and metal routing stack"></canvas>
+          </div>
+          <div class="die-tabs-bar">
+            <div class="seg-group" id="dieSelectorTabs" role="group" aria-label="Synthesized 130 nm CMOS silicon dies"></div>
+            <div class="die-cam-btns">
+              <button type="button" id="btnDieIso" class="seg-btn on">3D orbit</button>
+              <button type="button" id="btnDieTop" class="seg-btn">Top view</button>
+              <button type="button" id="btnDieZoomIn" title="Zoom into transistor gates">+</button>
+              <button type="button" id="btnDieZoomOut" title="Zoom out">−</button>
+              <button type="button" id="btnDieReset" title="Reset 3D camera">↺ Reset</button>
+            </div>
+          </div>
+          <!-- 3D Layer Explosion, Picosecond STA Wavefront Scrubber & Dual-Die Race Bar -->
+          <div class="die-theatre-bar" role="group" aria-label="3D Z-layer explosion and picosecond wavefront controls">
+            <label class="die-slider-field" for="dieExplodeSlider">
+              <span>Layer spacing: <strong id="valDieExplode">2.4×</strong></span>
+              <input type="range" id="dieExplodeSlider" min="1.0" max="7.0" step="0.1" value="2.4">
+            </label>
+            <label class="die-slider-field" for="diePsSlider">
+              <span>Signal time: <strong id="valDiePs">2070.4 ps</strong></span>
+              <input type="range" id="diePsSlider" min="0" max="2070.4" step="0.1" value="2070.4">
+            </label>
+          </div>
+          <div class="die-layer-toggles" id="dieLayerToggles" role="group" aria-label="CMOS wafer physical layer visibility">
+            <label class="layer-chip"><input type="checkbox" data-layer="wells" checked><span class="swatch sw-emerald"></span>Wells &amp; diffusion</label>
+            <label class="layer-chip"><input type="checkbox" data-layer="poly" checked><span class="swatch sw-crimson"></span>Poly gates</label>
+            <label class="layer-chip"><input type="checkbox" data-layer="rails" checked><span class="swatch sw-cobalt"></span>Power</label>
+            <label class="layer-chip"><input type="checkbox" data-layer="routing" checked><span class="swatch sw-vermilion"></span>Wires &amp; vias</label>
+            <label class="layer-chip"><input type="checkbox" data-layer="crit" checked><span class="swatch sw-amber"></span>Critical path</label>
+          </div>
+
+          <div class="cone-pill-strip" id="dieConeStrip" role="group" aria-label="Highlight logic output cones on 3D silicon die"></div>
+        </div>
+
+        <!-- Right: Silicon Metrics, Transistor Cone Inspector & Binary .GDS / Tiny Tapeout Downloads -->
+        <div class="xray-col">
+          <div class="subcard">
+            <div class="synth-head-row">
+              <h3 id="dieScoreTitle">Modeled timing &amp; area</h3>
+              <span class="zero-dsp-badge" id="dieDrcBadge">Checking circuit…</span>
+            </div>
+            <div class="wire-table-wrap">
+              <table class="wire-table" id="dieMetricsTable">
+                <tbody id="dieMetricsBody"></tbody>
+              </table>
+            </div>
+            <div class="proof-callout" id="dieComparisonCallout"></div>
+          </div>
+
+          <div class="subcard">
+            <h3>Selected CMOS Cell / Logic-Cone Probe</h3>
+            <div class="mono-detail" id="dieCellProbe">
+              Click any standard cell on the 3D wafer or select an output logic cone below the canvas to inspect its PMOS/NMOS transistor fingers, micron coordinates, and picosecond timing slack.
+            </div>
+          </div>
+
+          <div class="subcard">
+            <h3>Layout &amp; circuit files</h3>
+            <span class="prov-pill" id="asicVerifyBadge">4 modeled layouts · Gate simulation and geometry checks</span>
+
+            <div class="ota-btn-stack" id="dieDownloadLinks">
+              <a class="btn-link btn-primary-link" id="dlDieGds" href="/data_m3/asic/dies/logicnet_core.gds" download="logicnet_core.gds">⬇ Download IEEE Binary .GDS Wafer Layout</a>
+              <a class="btn-link" id="dlDieGateV" href="/data_m3/asic/dies/logicnet_core.cmos_gates.v" download="logicnet_core.cmos_gates.v">⬇ Download Post-Synth 130 nm CMOS Gate Verilog (.v)</a>
+              <a class="btn-link" id="dlTinyTapeoutV" href="/data_m3/asic/tiny_tapeout/tt_um_silicon_ai.v" download="tt_um_silicon_ai.v">⬇ Tiny Tapeout 1×1 Tile Top (tt_um_silicon_ai.v)</a>
+              <a class="btn-link" id="dlTinyTapeoutYaml" href="/data_m3/asic/tiny_tapeout/info.yaml" download="info.yaml">⬇ Tiny Tapeout example metadata (info.yaml)</a>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="stage-links"><a href="#transistors">Inspect transistors ↓</a><a href="#secChallenge">Predict a decode →</a></div>
+
+      <!-- Canvas C: Interactive 3D 130 nm MOSFET Transistor Cutaway Microscope -->
+      <div class="mosfet-stage-card" id="transistors">
+        <div class="mosfet-stage-grid">
+          <div class="mosfet-canvas-col">
+            <div class="scope-card-head">
+              <div>
+                <h3 id="mosfetCardTitle">Inside a transistor switch</h3>
+                <p class="scope-sub">Drag to orbit 3D cutaway · Amber = PMOS hole inversion channel (<code>0.0V</code> gate) · Emerald = NMOS electron channel (<code>1.8V</code> gate)</p>
+              </div>
+              <button type="button" class="seg-btn" id="btnMosfetReset">↺ Reset Cutaway</button>
+            </div>
+            <div class="canvas-frame canvas-mosfet3d">
+              <canvas id="cvMosfet3D" width="540" height="320" aria-label="Interactive 3D 130 nm CMOS MOSFET transistor cutaway microscope"></canvas>
+            </div>
+          </div>
+
+          <div class="mosfet-probe-col">
+            <div class="synth-head-row">
+              <h3>Interactive <code>130 nm</code> Polysilicon Gate Finger Toggles</h3>
+              <span class="zero-dsp-badge" id="mosfetSyncBadge">Live Wafer Netlist</span>
+            </div>
+            <p class="scope-sub" style="margin-bottom:8px;">
+              Tap any input pin below to manually flip its <code>130 nm</code> polysilicon gate finger between <code>0.0V (VSS)</code> and <code>1.8V (VDD)</code> and watch the 3D PMOS/NMOS inversion channels switch live:
+            </p>
+            <div class="mosfet-pin-row" id="mosfetPinButtons" role="group" aria-label="Interactive 130 nm polysilicon gate finger voltage toggles"></div>
+            <div class="mono-detail" id="mosfetChannelReadout">
+              Loading 130 nm CMOS critical-path transistor cutaway…
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 2: Scenario Selector & Predict-First Hardware Challenge -->
+    <section class="panel" id="secChallenge" aria-labelledby="hChallenge">
+      <div class="panel-head">
+        <div>
+          <span class="sec-num">02 · ORIENT &amp; PREDICT</span>
+          <h2 id="hChallenge">Will the radio recover the command?</h2>
+        </div>
+        <div class="active-run-tag" id="activeScenarioBadge">Scenario: cfo_fsk_mute</div>
+      </div>
+
+      <div class="scenario-groups" id="scenarioGroups" role="navigation" aria-label="Hardware verification scenarios">
+        <!-- Populated dynamically from summary.json scenarios grouped into RF Impairments, Acoustic 9.6 kHz OTA, Faults & Jamming -->
+      </div>
+
+      <div class="stimulus-strip" id="stimulusStrip" aria-live="polite">
+        <!-- Neutral physical TX & channel parameters (no outcome leak before prediction) -->
+      </div>
+
+      <!-- Predict-First Box (answer absent from DOM until user predicts) -->
+      <div class="predict-box" id="predictBox">
+        <div class="predict-header">
+          <span class="predict-tag">MAKE A PREDICTION</span>
+          <h3 id="predictQuestion">
+            Which circuits will recover the 32-bit remote command
+            (<code>Sync 0xD3 + Device 0x42 + Button + CRC-8</code>) without false command decode?
+          </h3>
+          <p class="muted-note" id="predictionClue"></p>
+          <p class="muted-note">
+            The classical receiver uses fixed rules. LogicNet and the tree ensemble (GBDT) learned from examples.
+            Inspect the <a href="#secScope">signal trace</a> or choose a prediction to reveal the simulation results.
+          </p>
+        </div>
+        <div class="predict-choices" id="predictChoices" role="group" aria-label="Predict hardware circuit outcome">
+          <button type="button" class="choice-btn" data-choice="all_three">
+            <span class="choice-title">All three pass</span>
+            <span class="choice-sub">Fixed rules, trees and lookup tables</span>
+          </button>
+          <button type="button" class="choice-btn" data-choice="learned_both">
+            <span class="choice-title">Both learned circuits</span>
+            <span class="choice-sub">GBDT and LogicNet recover the command</span>
+          </button>
+          <button type="button" class="choice-btn" data-choice="logicnet_only">
+            <span class="choice-title">Only LogicNet</span>
+            <span class="choice-sub">Lookup tables and timing correction</span>
+          </button>
+          <button type="button" class="choice-btn" data-choice="gbdt_only">
+            <span class="choice-title">Only the tree ensemble</span>
+            <span class="choice-sub">12 trees and fixed timing</span>
+          </button>
+          <button type="button" class="choice-btn" data-choice="none_pass">
+            <span class="choice-title">None recover it</span>
+            <span class="choice-sub">No complete, correct command</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Post-Prediction Hardware Verdicts & 8-Button Universal Remote Preview -->
+      <div class="reveal-zone" id="revealZone" hidden>
+        <div class="verdict-banner" id="verdictBanner" aria-live="polite"></div>
+        <div class="scorecard-layout">
+          <div class="arch-scorecards" id="archScorecards" role="region" aria-label="Three-architecture vvp hardware verdicts"></div>
+          <div class="remote-preview-card" aria-label="Universal Remote 8-button command keypad">
+            <div class="remote-bezel-head">
+              <span class="remote-eyebrow">UNIVERSAL REMOTE · DEVICE 0x42</span>
+              <div class="remote-arch-Status" id="remoteKeypadCaption">Decoded key preview</div>
+            </div>
+            <div class="remote-keypad" id="remoteKeypad"></div>
+            <p class="remote-footnote" id="remoteFootnote"></p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 3: Sample-Synced 3-Pane Hardware Instrument -->
+    <section class="panel" id="secScope" aria-labelledby="hScope">
+      <div class="panel-head">
+        <div>
+          <span class="sec-num">03 · SAMPLE-SYNCED OSCILLOSCOPE &amp; LOGIC ANALYZER</span>
+          <h2 id="hScope">Cycle-Accurate Complex Baseband Scope &amp; Multi-Wire Gate Analyzer</h2>
+        </div>
+        <div class="zoom-group" role="group" aria-label="Scope timebase window">
+          <span class="ctrl-label">Window:</span>
+          <button type="button" class="seg-btn on" data-zoom="96">±48 clk</button>
+          <button type="button" class="seg-btn" data-zoom="240">±120 clk</button>
+          <button type="button" class="seg-btn" data-zoom="0">Full Burst</button>
+        </div>
+      </div>
+
+      <!-- Unified Transport & Time Cursor Bar -->
+      <div class="transport-bar" role="group" aria-label="Cycle transport controls">
+        <div class="transport-btns">
+          <button type="button" id="btnPrevCycle" title="Step back 1 clock (←)">◀ Cycle</button>
+          <button type="button" id="btnPlayPause" class="btn-primary" title="Play or pause clock sweep (Space)">▶ Play</button>
+          <button type="button" id="btnNextCycle" title="Step forward 1 clock (→)">Cycle ▶</button>
+          <button type="button" id="btnPrevStrobe" title="Previous symbol strobe ([)">◀ Strobe</button>
+          <button type="button" id="btnNextStrobe" title="Next symbol strobe (])">Strobe ▶</button>
+          <button type="button" id="btnFirstDiff" class="btn-amber" title="Jump to first Classical vs LogicNet divergence (D)">≠ First Divergence</button>
+          <button type="button" id="btnResetPred" class="btn-quiet" title="Re-seal prediction &amp; reset cursor (R)">↺ Reset Prediction</button>
+        </div>
+        <div class="scrubber-row">
+          <label for="cycleScrub" class="sr-only">Hardware clock cycle</label>
+          <input id="cycleScrub" type="range" min="0" max="695" value="175" step="1">
+        </div>
+        <div class="cursor-readout" id="cursorReadout" aria-live="off"></div>
+      </div>
+
+      <!-- Panes A & B: I/Q Constellation + CORDIC Baseband Oscilloscope -->
+      <div class="scope-top-grid">
+        <div class="scope-card">
+          <div class="scope-card-head">
+            <div>
+              <h3>Pane A · Complex <code>I/Q</code> Constellation &amp; ADC Lattice</h3>
+              <p class="scope-sub" id="constellationSub">Signed two's-complement quantization grid &amp; CORDIC phasor</p>
+            </div>
+            <span class="scope-readout-chip" id="chipIQ">I=0 · Q=0</span>
+          </div>
+          <div class="canvas-frame canvas-square">
+            <canvas id="cvConstellation" width="420" height="320" aria-label="Complex I/Q constellation and ADC quantization grid"></canvas>
+          </div>
+        </div>
+
+        <div class="scope-card">
+          <div class="scope-card-head">
+            <div>
+              <h3>Pane B · CORDIC Envelope &amp; CFO Frequency Discriminator</h3>
+              <p class="scope-sub">Click or drag waveform to scrub clock cursor · Top: <code>env10 / f0_env</code> · Bottom: <code>raw_dphi</code> vs <code>f4_dphi_rel</code></p>
+            </div>
+            <span class="scope-readout-chip" id="chipDsp">f0_env=0 · f4_dphi_rel=0</span>
+          </div>
+          <div class="canvas-frame canvas-wide">
+            <canvas id="cvBaseband" width="760" height="320" aria-label="Baseband CORDIC envelope and frequency discriminator oscilloscope"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <!-- Pane B3D: Volumetric 3D Complex I/Q Corkscrew Wave & 3-Wall Orthographic Shadow Box -->
+      <div class="scope-card helix-card">
+        <div class="scope-card-head">
+          <div>
+            <h3>Pane B3D · 3D Electromagnetic Complex <code>I/Q</code> Corkscrew &amp; 3-Wall Orthographic Shadow Box</h3>
+            <p class="scope-sub">Drag to orbit 3D wave chamber · Back wall: <code>I[n]</code> · Floor: <code>Q[n]</code> · Right end-cap: <code>(I, Q)</code> phasor</p>
+          </div>
+          <div class="helix-head-right">
+            <span class="scope-readout-chip" id="chipHelix3D">I=0 · Q=0 · |IQ|=0.0 · ∠+0.0°</span>
+            <div class="helix-btns" role="group" aria-label="3D corkscrew camera controls">
+              <button type="button" class="seg-btn" id="btnHelixSpin" aria-pressed="false">⟳ Auto-Orbit</button>
+              <button type="button" class="seg-btn" id="btnHelixReset">↺ Reset 3D</button>
+            </div>
+          </div>
+        </div>
+        <div class="canvas-frame canvas-helix3d">
+          <canvas id="cvHelix3D" width="1180" height="300" aria-label="3D electromagnetic complex I/Q corkscrew wave and 3-wall orthographic projections"></canvas>
+        </div>
+      </div>
+
+      <!-- Pane C: Multi-Wire Gate-Level Digital Logic Analyzer -->
+      <div class="scope-card logic-card">
+        <div class="logic-card-head">
+          <div>
+            <h3>Pane C · Multi-Wire Gate-Level Digital Logic Analyzer (<code>vvp</code> Cycle-Exact Pins)</h3>
+            <p class="scope-sub">Click any waveform track or active comparator/sensor bit below to jump to its exact SystemVerilog line &amp; Yosys cell synthesis</p>
+          </div>
+          <div class="arch-tabs" id="logicArchTabs" role="tablist" aria-label="Active architecture for cmp_mask and FSM tracks">
+            <button type="button" role="tab" class="seg-btn" data-arch="classical_slicer" aria-selected="false">Classical Slicer</button>
+            <button type="button" role="tab" class="seg-btn" data-arch="gbdt_ensemble" aria-selected="false">Oblivious GBDT</button>
+            <button type="button" role="tab" class="seg-btn on" data-arch="lut_logicnet_fsm" aria-selected="true">LUT-LogicNet + FSM</button>
+          </div>
+        </div>
+
+        <!-- 16-bit clickable comparator / LUT6 sensor strip -->
+        <div class="cmp-strip-wrap">
+          <div class="cmp-strip-label">
+            <span id="cmpStripTitle"><code>cmp_mask [15:0]</code> Sensor Bits at Cursor:</span>
+            <span class="muted-note" id="cmpStripHint">Click any active sensor bit <code>s15..s0</code> to jump to its SystemVerilog line in Section 04</span>
+          </div>
+          <div class="cmp-bit-grid" id="cmpBitGrid" role="group" aria-label="16 comparator and sensor bits"></div>
+        </div>
+
+        <div class="canvas-frame canvas-logic">
+          <canvas id="cvLogic" width="1180" height="330" aria-label="Multi-wire digital logic analyzer tracks"></canvas>
+        </div>
+        <div class="logic-legend">
+          <span><i class="swatch sw-amber"></i><code>sym_strobe</code> clock</span>
+          <span><i class="swatch sw-cobalt"></i>Classical <code>bit_b1</code></span>
+          <span><i class="swatch sw-vermilion"></i>Oblivious GBDT <code>bit_b1</code></span>
+          <span><i class="swatch sw-emerald"></i>LUT-LogicNet <code>bit_b1</code> / <code>CRC OK</code></span>
+          <span><i class="swatch sw-crimson"></i>Divergence / <code>ood_alert</code></span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 4: Wire-to-SystemVerilog & Yosys Silicon X-Ray Inspector -->
+    <section class="panel" id="secXray" aria-labelledby="hXray">
+      <div class="panel-head">
+        <div>
+          <span class="sec-num">04 · WIRE-TO-SYSTEMVERILOG &amp; YOSYS SILICON X-RAY</span>
+          <h2 id="hXray">Trace a wire to its source and check the receiver rules</h2>
+        </div>
+        <div class="sv-module-tabs" id="svModuleTabs" role="tablist" aria-label="SystemVerilog RTL modules">
+          <button type="button" role="tab" aria-selected="false" class="seg-btn" data-sv="cordic_vec.sv">CORDIC</button>
+          <button type="button" role="tab" aria-selected="false" class="seg-btn" data-sv="dsp_frontend.sv">CIC / CFO DSP</button>
+          <button type="button" role="tab" aria-selected="false" class="seg-btn" data-sv="classical_core.sv">Classical Core</button>
+          <button type="button" role="tab" aria-selected="false" class="seg-btn" data-sv="gbdt_core.sv">GBDT Core</button>
+          <button type="button" role="tab" aria-selected="true" class="seg-btn on" data-sv="logicnet_core.sv">LogicNet LUT6</button>
+          <button type="button" role="tab" aria-selected="false" class="seg-btn" data-sv="packet_fsm.sv">Packet &amp; CRC-8 FSM</button>
+        </div>
+      </div>
+
+      <div class="xray-grid">
+        <!-- Column 1: Live vvp wire values & active comparator/LUT detail -->
+        <div class="xray-col">
+          <div class="subcard">
+            <h3>Selected Comparator / Sensor X-Ray</h3>
+            <div id="cmpDetailBox" class="mono-detail"></div>
+          </div>
+          <div class="subcard">
+            <h3><code>vvp</code> Feature &amp; Register Bus @ Cycle <span id="xrayCycleNum">0</span></h3>
+            <div class="wire-table-wrap">
+              <table class="wire-table" id="wireProbeTable">
+                <thead>
+                  <tr><th>Wire</th><th>Dec / Hex</th><th>Physical Role</th></tr>
+                </thead>
+                <tbody></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- Column 2: Exact Generated SystemVerilog Source -->
+        <div class="xray-col xray-sv-col">
+          <div class="subcard sv-card">
+            <div class="sv-card-head">
+              <h3 id="svFileTitle">/data_m2/rtl_src/logicnet_core.sv</h3>
+              <span class="prov-pill" id="svShaChip">SHA-256 verified</span>
+            </div>
+            <div class="sv-code-scroll" id="svCodeScroll" tabindex="0" aria-label="SystemVerilog source viewer">
+              <pre id="svCodePre" class="sv-pre"></pre>
+            </div>
+          </div>
+        </div>
+
+        <!-- Column 3: Yosys cell counts and rule coverage -->
+        <div class="xray-col">
+          <div class="subcard">
+            <div class="synth-head-row">
+              <h3>Yosys Synthesis Cell Breakdown (<span id="xrayWidthLabel">10-bit</span>)</h3>
+              <span class="zero-dsp-badge">0 DSP Multipliers</span>
+            </div>
+            <div class="wire-table-wrap">
+              <table class="wire-table" id="yosysCellTable">
+                <thead>
+                  <tr><th>Module</th><th>iCE40 LUT4 / DFF</th><th>Artix-7 LUT / LUT6</th></tr>
+                </thead>
+                <tbody></tbody>
+              </table>
+            </div>
+            <div class="proof-callout" id="sharingCallout"></div>
+          </div>
+
+          <div class="subcard">
+            <h3>Rule coverage and input precision</h3>
+            <div class="proof-stack" id="workshopProofBox"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 5: Interactive Custom RF -> Real vvp Simulator & $0 Acoustic OTA Transceiver -->
+    <section class="panel" id="secLive" aria-labelledby="hLive">
+      <div class="panel-head">
+        <div>
+          <span class="sec-num">05 · LIVE LOOPBACK HARDWARE SIMULATOR &amp; 9.6 kHz ACOUSTIC OTA SDR</span>
+          <h2 id="hLive">Radio simulation &amp; audio samples</h2>
+        </div>
+        <span class="prov-pill" id="benchMode">Local simulation</span>
+      </div>
+
+      <div class="live-two-col">
+        <!-- Left Card: Custom RF Impairment Lab -->
+        <form class="subcard live-card" id="simForm" data-local-only>
+          <div class="live-card-head">
+            <h3>Custom RF Channel → Real <code>vvp</code> Verilog Simulator</h3>
+            <p class="muted-note">Synthesizes complex baseband burst, injects physical impairments, and runs all 3 compiled SystemVerilog receivers in Icarus Verilog (<code>vvp</code>).</p>
+          </div>
+
+          <div class="form-grid">
+            <label class="field">
+              <span>Modulation Scheme</span>
+              <select id="simMod">
+                <option value="3" selected>2-FSK (CPFSK ±32 brads)</option>
+                <option value="1">OOK-PWM (25% / 75% duty)</option>
+                <option value="2">OOK-Manchester (IEEE 802.3)</option>
+                <option value="4">DBPSK (0° / 180° differential)</option>
+                <option value="5">π/4-DQPSK (2 bits/symbol Gray)</option>
+              </select>
+            </label>
+
+            <label class="field">
+              <span>Remote Command Button</span>
+              <select id="simButton">
+                <option value="1">0x01 · POWER</option>
+                <option value="2" selected>0x02 · MUTE</option>
+                <option value="3">0x03 · VOL+</option>
+                <option value="4">0x04 · VOL-</option>
+                <option value="5">0x05 · CH+</option>
+                <option value="6">0x06 · CH-</option>
+                <option value="7">0x07 · OK</option>
+                <option value="8">0x08 · HOME</option>
+              </select>
+            </label>
+
+            <label class="field">
+              <span>SNR: <strong id="valSimSnr">+16.0 dB</strong></span>
+              <input type="range" id="simSnr" min="-4" max="20" step="1" value="16">
+            </label>
+
+            <label class="field">
+              <span>Crystal CFO: <strong id="valSimCfo">-28.0 brads/clk</strong></span>
+              <input type="range" id="simCfo" min="-36" max="36" step="0.5" value="-28">
+            </label>
+
+            <label class="field">
+              <span>Multipath Echo α: <strong id="valSimEcho">0.15</strong></span>
+              <input type="range" id="simEcho" min="0" max="0.55" step="0.05" value="0.15">
+            </label>
+
+            <label class="field">
+              <span>OOK Floor Pedestal: <strong id="valSimPed">0.00</strong></span>
+              <input type="range" id="simPed" min="0" max="0.30" step="0.02" value="0">
+            </label>
+
+            <label class="field">
+              <span>TX Clock Drift: <strong id="valSimDrift">0.0%</strong></span>
+              <input type="range" id="simDrift" min="-2.2" max="2.2" step="0.1" value="0">
+            </label>
+
+            <label class="field">
+              <span>ADC Quantization Width</span>
+              <select id="simWidth">
+                <option value="10" selected>10-bit Signed [-512..511]</option>
+                <option value="6">6-bit Signed [-32..31]</option>
+                <option value="4">4-bit Signed [-8..7]</option>
+              </select>
+            </label>
+
+            <label class="field field-full">
+              <span>Hardware Fault / Adversarial Jammer Injection</span>
+              <select id="simFault">
+                <option value="none" selected>None (Physical RF Channel Only)</option>
+                <option value="seu_1cycle">1-Cycle ADC Sign-Bit Flip (Single-Event Upset)</option>
+                <option value="impulse_burst">10-Cycle Rail-to-Rail Burst Transient (CRC-8 Test)</option>
+                <option value="rpitx_jammer">Sustained Wideband Frequency-Hopping Jammer (OOD Test)</option>
+              </select>
+            </label>
+          </div>
+
+          <label class="check-row">
+            <input type="checkbox" id="simPredictMode">
+            <span>Seal verdicts in Predict-First mode when loading custom trace</span>
+          </label>
+
+          <div class="live-actions">
+            <button type="submit" class="btn-primary" id="btnRunSim">⚡ Run Real vvp Verilog Simulation</button>
+            <a id="customWavLink" class="btn-link" href="/api/m2/last_custom.wav" download="silicon_lab_custom_9600hz.wav" hidden>⬇ Download Custom 9.6 kHz .WAV</a>
+          </div>
+          <div class="live-status" id="simStatus" aria-live="polite"></div>
+        </form>
+
+        <!-- Right Card: $0 Over-the-Air 9.6 kHz Acoustic Quadrature SDR -->
+        <div class="subcard live-card">
+          <div class="live-card-head">
+            <h3>$0 Over-the-Air <code>9.6 kHz</code> Acoustic Quadrature SDR</h3>
+            <p class="muted-note" id="audioGuide">
+              Play a verified <code>48 kHz</code> (<code>9.6 kHz</code> carrier, 250 Baud) quadrature WAV burst from your speaker or phone,
+              then quadrature-downconvert &amp; decode through all 3 real <code>vvp</code> SystemVerilog circuits.
+            </p>
+          </div>
+
+          <div class="form-grid">
+            <label class="field">
+              <span>Verified 9.6 kHz Quadrature Preset</span>
+              <select id="otaPresetSelect"></select>
+            </label>
+            <label class="field" data-local-only>
+              <span>Receiver ADC Bit-Width</span>
+              <select id="otaAdcWidth">
+                <option value="10" selected>10-bit ADC</option>
+                <option value="6">6-bit ADC</option>
+                <option value="4">4-bit ADC</option>
+              </select>
+            </label>
+          </div>
+
+          <div class="audio-bar">
+            <audio id="otaAudioPlayer" controls preload="none" src="/data_m2/wav/fsk2_mute.wav"></audio>
+            <a id="otaDownloadLink" class="btn-link" href="/data_m2/wav/fsk2_mute.wav" download="fsk2_mute.wav">⬇ .WAV for Phone TX</a>
+          </div>
+
+          <label class="check-row" data-local-only>
+            <input type="checkbox" id="otaChirpDuringMic" checked>
+            <span>Auto-chirp selected preset through Mac speaker while recording 1.2s OTA microphone capture</span>
+          </label>
+
+          <div class="ota-btn-stack" data-local-only>
+            <button type="button" class="btn-primary" id="btnOtaLoopback">
+              1 · Test Room-Echo Acoustic WAV → Real vvp Loopback (Instant, 0 Permissions)
+            </button>
+            <button type="button" id="btnOtaMic">
+              2 · Record 1.2s from Mac Microphone (OTA Air Link → vvp)
+            </button>
+            <label class="file-upload-btn" for="otaWavInput">
+              <span>3 · Import Captured .WAV File → Decode in vvp</span>
+              <input type="file" id="otaWavInput" accept=".wav,audio/wav,audio/x-wav">
+            </label>
+          </div>
+
+          <div class="live-status" id="otaStatus" aria-live="polite"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 6: Measured SNR Waterfall (-4..+20 dB) x Yosys Gate-Count Pareto Frontier -->
+    <section class="panel" id="secPareto" aria-labelledby="hPareto">
+      <div class="panel-head">
+        <div>
+          <span class="sec-num">06 · MEASURED VVP SNR WATERFALL × YOSYS SILICON PARETO FRONTIER</span>
+          <h2 id="hPareto">Multi-Impairment Packet Recovery vs. Synthesized FPGA Gate Count</h2>
+        </div>
+        <span class="prov-pill" id="paretoVerifyBadge">641,718 waterfall vvp cycles · 0 false CRC accepts</span>
+      </div>
+
+      <div class="pareto-grid">
+        <!-- Left Chart: SNR Waterfall -->
+        <div class="subcard chart-card">
+          <div class="chart-head">
+            <div>
+              <h3>Packet Success Rate vs. SNR (<code>-4 .. +20 dB</code>)</h3>
+              <p class="scope-sub" id="waterfallSub">Unseen CFO + multipath + clock-drift holdout bursts per circuit simulated in <code>vvp</code></p>
+            </div>
+            <div class="seg-group" id="waterfallWidthTabs" role="group" aria-label="SNR waterfall ADC width">
+              <button type="button" class="seg-btn on" data-w="10">10-bit</button>
+              <button type="button" class="seg-btn" data-w="6">6-bit</button>
+              <button type="button" class="seg-btn" data-w="4">4-bit</button>
+            </div>
+          </div>
+          <div class="svg-chart-wrap" id="svgWaterfallWrap"></div>
+        </div>
+
+        <!-- Right Chart: Silicon Area Pareto Frontier -->
+        <div class="subcard chart-card">
+          <div class="chart-head">
+            <div>
+              <h3>Packet Recovery vs. Yosys Synthesized Area</h3>
+              <p class="scope-sub">All 9 synthesized <code>(Architecture × ADC Width)</code> circuits · <code>0</code> DSP blocks</p>
+            </div>
+            <div class="seg-group" id="paretoTargetTabs" role="group" aria-label="FPGA synthesis target">
+              <button type="button" class="seg-btn on" data-target="ice40">iCE40 LUT4</button>
+              <button type="button" class="seg-btn" data-target="xc7">Artix-7 LUT</button>
+            </div>
+          </div>
+          <div class="svg-chart-wrap" id="svgParetoWrap"></div>
+        </div>
+      </div>
+
+      <div class="pareto-takeaway" id="paretoTakeaway"></div>
+    </section>
+
+    <!-- Section 7: Instant 38 kHz Universal IR Cloner, Compiled Pulse-AI & Living-Room Volume Deck -->
+    <section class="panel" id="secIrCloner" aria-labelledby="hIrCloner" hidden>
+      <div class="panel-head">
+        <div>
+          <span class="sec-num">07 · Infrared capture and replay</span>
+          <h2 id="hIrCloner">Can you recover a distorted infrared pulse?</h2>
+        </div>
+        <span class="prov-pill" id="irVerifyBadge">Infrared simulation</span>
+      </div>
+
+      <div class="ir-scenario-bar" id="irScenarioBar" role="navigation" aria-label="Verified 38 kHz IR hardware scenarios"></div>
+
+      <div class="ir-main-grid">
+        <!-- Left Column: Dual-Trace 62.5 kHz Hardware Capture & Cloner Replay Oscilloscope + Verdicts -->
+        <div class="subcard ir-scope-col">
+          <div class="scope-card-head">
+            <div>
+              <h3 id="irScopeTitle">Simulated capture and replay · 16 µs per sample</h3>
+              <p class="scope-sub" id="irScopeSub">Top · Incoming infrared marks and filtered input. Bottom · Replayed pulse envelope.</p>
+            </div>
+            <span class="scope-readout-chip" id="chipIrStats">68 slots · 16.0 us/tick</span>
+          </div>
+
+          <div class="canvas-frame canvas-ir">
+            <canvas id="cvIrScope" width="760" height="270" aria-label="Simulated infrared capture and replay envelopes"></canvas>
+          </div>
+
+          <div class="ir-verdict-grid" id="irVerdictCards" aria-live="polite"></div>
+
+          <div class="pronto-box">
+            <div class="sv-card-head">
+              <h3>Captured / Cloned Pronto Hex &amp; Microsecond Timing Fingerprint</h3>
+              <div class="live-actions">
+                <button type="button" id="btnCopyPronto">Copy Pronto Hex</button>
+                <a class="btn-link" id="linkNanoFirmware" href="/data_m3/firmware/crunchlabs_ir_bench.ino" download="crunchlabs_ir_bench.ino">⬇ ATmega328P Nano 0.5 us .INO</a>
+              </div>
+            </div>
+            <textarea id="irProntoText" class="pronto-textarea" rows="3" spellcheck="false" aria-label="Pronto Hex or microsecond pulse array"></textarea>
+            <div class="live-actions" style="margin-top:8px;" data-local-only>
+              <button type="button" id="btnClonePastedIr">⚡ Simulate &amp; Hardware-Clone Pasted Pronto / Microseconds in vvp</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right Column: Instant Living-Room Backup Volume/Mute Deck + Impairment Sliders + Nano USB Bridge -->
+        <div class="subcard ir-deck-col">
+          <div data-local-only>
+          <div class="live-card-head">
+            <h3>Living-Room Backup Volume Deck &amp; Live <code>vvp</code> / USB Cloner</h3>
+            <p class="muted-note">
+              Pick a consumer remote profile (or proprietary 24-pair Split-AC burst), dial in dying coin-cell drift or window-sunlight mark shrinkage, and tap any key to decode &amp; hardware-clone in real <code>vvp</code>.
+            </p>
+          </div>
+
+          <div class="form-grid">
+            <label class="field">
+              <span>Target Remote Profile</span>
+              <select id="irRemoteSelect">
+                <option value="samsung_tv" selected>Samsung TV (Samsung32)</option>
+                <option value="sony_bravia">Sony Bravia (SIRC-12)</option>
+                <option value="philips_hifi_rc5">Philips Hi-Fi (RC-5)</option>
+                <option value="crunchlabs_nec17">17-Key NEC Remote</option>
+                <option value="unknown_ac_raw">24-Pair Split-AC (Raw)</option>
+              </select>
+            </label>
+
+            <label class="field">
+              <span>Optical Glitch / Checksum Test</span>
+              <select id="irGlitchMode">
+                <option value="clean" selected>Clean Optical Path</option>
+                <option value="glitch1">1-Tick Fluorescent Spike (3-Tap Filter)</option>
+                <option value="corrupt">Corrupt ~cmd Checksum Byte (Guard Test)</option>
+              </select>
+            </label>
+
+            <label class="field">
+              <span>Coin-Cell RC Drift: <strong id="valIrDrift">-15.5%</strong></span>
+              <input type="range" id="irDriftSlider" min="-18" max="18" step="0.5" value="-15.5">
+            </label>
+
+            <label class="field">
+              <span>Sunlight Mark Shrink: <strong id="valIrShrink">-135 us</strong></span>
+              <input type="range" id="irShrinkSlider" min="-160" max="110" step="5" value="-135">
+            </label>
+          </div>
+
+          <div class="ir-volume-deck" id="irVolumeDeck" role="group" aria-label="Living-room universal backup volume and power keypad">
+            <button type="button" class="ir-key-btn ir-key-power" data-ir-btn="4">⏻ POWER</button>
+            <button type="button" class="ir-key-btn ir-key-mute" data-ir-btn="3">🔇 MUTE</button>
+            <button type="button" class="ir-key-btn ir-key-vol" data-ir-btn="1">🔊 VOL +</button>
+            <button type="button" class="ir-key-btn ir-key-vol" data-ir-btn="2">🔉 VOL −</button>
+            <button type="button" class="ir-key-btn" data-ir-btn="6">▲ CH +</button>
+            <button type="button" class="ir-key-btn" data-ir-btn="7">▼ CH −</button>
+            <button type="button" class="ir-key-btn" data-ir-btn="5">⇥ INPUT</button>
+            <button type="button" class="ir-key-btn" data-ir-btn="8">⏯ PLAY/PAUSE</button>
+          </div>
+
+          <div class="usb-bridge-box">
+            <div class="sv-card-head">
+              <h3>ATmega328P Nano USB Serial Bridge (<code>0.5 us</code> 2 MHz Timer1 + <code>38 kHz</code> D3 PWM)</h3>
+              <button type="button" id="btnScanUsb">↻ Scan Mac USB</button>
+            </div>
+            <div class="usb-row">
+              <select id="usbPortSelect" aria-label="Detected macOS USB serial port">
+                <option value="">No /dev/cu.usb* Nano detected (offline vvp bench active)</option>
+              </select>
+              <button type="button" id="btnUsbBlast">📡 Blast Cloned Key via USB</button>
+            </div>
+          </div>
+
+          </div>
+          <div class="live-status" id="irLiveStatus" aria-live="polite"></div>
+        </div>
+      </div>
+    </section>
+
+      <aside class="provenance-card" id="provenanceCard" aria-label="Cryptographic bundle provenance">
+        <div class="prov-title">SIMULATION RECORD</div>
+        <div class="prov-badges" id="provBadges">
+          <span class="prov-pill">Loading verified M2 bundle…</span>
+        </div>
+        <div class="prov-hash" id="provHashLine">Verifying SHA-256 manifest via WebCrypto…</div>
+      </aside>
+    <footer class="bench-footer">
+      <span><a href="#studioHome">Back to the studio ↑</a> · Simulated circuits and estimated timing</span>
+      <span>Keyboard: <code>Space</code> Play/Pause · <code>←/→</code> Cycle · <code>[/]</code> Symbol Strobe · <code>D</code> First Divergence · <code>R</code> Reset Prediction</span>
+    </footer>
+  </div>
+
+  <script src="silicon3d_engine.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

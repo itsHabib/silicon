@@ -1,0 +1,4 @@
+interface:
+  display_name: "Protocol Cloner & Streaming DSP Gate"
+  short_description: "Gate zero-multiplier CORDIC/IR cloner RTL, glitch/CRC guards, and drift-proof pulse captures"
+  default_prompt: "Use $protocol-cloner-dsp to audit streaming RF/IR SystemVerilog and pulse captures for zero DSP multipliers, glitch and integrity guards, 68-slot ring-buffer bounds, and coin-cell/sunlight drift resilience (with a No-shell / prose-only fallback checklist when terminal execution is unavailable)."

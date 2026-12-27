@@ -1,0 +1,4 @@
+interface:
+  display_name: "130nm CMOS GDS & 3D LVS Gate"
+  short_description: "Verify IEEE binary GDSII REAL8 streams, CMOS gate netlists, and raw-polygon 3D LVS"
+  default_prompt: "Use $cmos-gds-tapeout to parse raw binary GDSII streams, check post-synthesis CMOS gate netlists for latches or unmapped cells, and prove 0 unlanded vias, 0 open nets, and 0 shorts in 3D LVS (with a No-shell / prose-only fallback checklist when terminal execution is unavailable)."

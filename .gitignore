@@ -1,0 +1,33 @@
+# Bytecode & Python caches
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Virtual environments
+.venv/
+venv/
+env/
+ENV/
+
+# Build, distribution & scratch outputs
+build/
+dist/
+*.egg-info/
+.scratch/
+
+# Secrets, keys & local environment files
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.pfx
+credentials*
+secrets/
+
+# Local agent & macOS metadata
+.claude/
+.DS_Store

@@ -1,0 +1,4 @@
+interface:
+  display_name: "LUT Silicon Compiler Gate"
+  short_description: "Gate zero-multiplier K=6 LUT-LogicNet SystemVerilog cores and leak-free feature splits"
+  default_prompt: "Use $lut-silicon-compiler to audit SystemVerilog RTL and feature datasets for zero DSP multipliers, signed comparator safety, zero inferred latches, and zero group-split leakage (with a No-shell / prose-only fallback checklist when terminal execution is unavailable)."

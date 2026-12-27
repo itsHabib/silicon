@@ -1,0 +1,53 @@
+"""Silicon Foundry — Unified Intelligence-to-Silicon Compiler, CMOS Tapeout & Gate Suite."""
+
+from __future__ import annotations
+
+from .foundry import (
+    ALL_SILICON_REGIMES,
+    FOUNDRY_SCHEMA,
+    REGIME_BIT_EXACT_PARITY_DRIFT,
+    REGIME_CARRY_CHAIN_BLOAT,
+    REGIME_DSP_MULTIPLIER_TRAP,
+    REGIME_PHYSICAL_DRC_LVS_VIOLATION,
+    REGIME_TAPEOUT_READY,
+    TRIVIAL_GROUP_KEYS,
+    SiliconDiagnosis,
+    compile_dataset_to_logicnet_sv,
+    compile_wafer_3d_html,
+    diagnose_silicon_bottleneck,
+    evaluate_compiled_logicnet,
+    evaluate_silicon_gate,
+    generate_default_stimulus_vectors,
+    generate_demo_burst_dataset,
+    parse_sv_module_ports,
+    run_demo_foundry,
+    scan_sv_source,
+    tapeout_sv_to_cmos130,
+    verify_wafer_3d_html,
+    verify_zero_group_leakage,
+)
+
+__all__ = [
+    "ALL_SILICON_REGIMES",
+    "FOUNDRY_SCHEMA",
+    "REGIME_BIT_EXACT_PARITY_DRIFT",
+    "REGIME_CARRY_CHAIN_BLOAT",
+    "REGIME_DSP_MULTIPLIER_TRAP",
+    "REGIME_PHYSICAL_DRC_LVS_VIOLATION",
+    "REGIME_TAPEOUT_READY",
+    "SiliconDiagnosis",
+    "TRIVIAL_GROUP_KEYS",
+    "compile_dataset_to_logicnet_sv",
+    "compile_wafer_3d_html",
+    "diagnose_silicon_bottleneck",
+    "evaluate_compiled_logicnet",
+    "evaluate_silicon_gate",
+    "generate_default_stimulus_vectors",
+    "generate_demo_burst_dataset",
+    "parse_sv_module_ports",
+    "run_demo_foundry",
+    "scan_sv_source",
+    "tapeout_sv_to_cmos130",
+    "verify_wafer_3d_html",
+    "verify_zero_group_leakage",
+]
